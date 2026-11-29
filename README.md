@@ -2,7 +2,7 @@
 
 # Vesper
 
-Vesper is a Windows animated lock-screen and wallpaper-widget manager, developed from [AnimeLogon](https://github.com/helloyork/AnimeLogon). It combines local media, web/Live2D wallpapers, Wallpaper Engine scenes and configurable widgets in a Fluent-style desktop interface.
+Vesper is a Windows animated lock-screen and wallpaper-widget manager. It combines local media, web/Live2D wallpapers, Wallpaper Engine scenes and configurable widgets in a Fluent-style desktop interface.
 
 [简体中文](README.zh-CN.md) · [Download](https://github.com/2012983335/Vesper/releases) · [Report an issue](https://github.com/2012983335/Vesper/issues) · [Bilibili](https://space.bilibili.com/43259549)
 
@@ -93,7 +93,7 @@ The tests cover native rendering/data/import behavior, built-in components, luna
 
 ## Theme authors and command line
 
-Component and package references are in [`skills/animelogon-components`](skills/animelogon-components), including [attributes](skills/animelogon-components/reference/attributes.md) and the [theme-package format](skills/animelogon-components/reference/theme-package.md).
+Component and package references are in [Component author reference](skills/animelogon-components), including [attributes](skills/animelogon-components/reference/attributes.md) and the [theme-package format](skills/animelogon-components/reference/theme-package.md).
 
 ```powershell
 vesper.exe --show library
@@ -109,6 +109,6 @@ Use a full local path with backslashes for `--sandbox`. Sandbox themes/settings 
 - Maintainer: [2012983335](https://github.com/2012983335).
 - Bugs and compatibility reports: [GitHub Issues](https://github.com/2012983335/Vesper/issues). Include the Vesper version, Windows version, wallpaper type and reproduction steps; relevant logs are available through Settings.
 - Updates and contact: [Bilibili profile](https://space.bilibili.com/43259549).
-- Foundation: [AnimeLogon](https://github.com/helloyork/AnimeLogon), with its original copyright and MPL-2.0 license retained.
+- Source provenance and retained copyright: [Source notices](docs/SOURCE_NOTICES.md).
 
 See [Open-source projects and technology](docs/OPEN_SOURCE.md) for the actual dependency inventory, platform APIs and bundled notices. Vesper's source retains [MPL-2.0](LICENSE); dependencies retain their own licenses. Wallpaper Engine is a separate commercial application and is not bundled. Imported wallpaper resources retain their authors' rights.

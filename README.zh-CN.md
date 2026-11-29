@@ -2,7 +2,7 @@
 
 # Vesper
 
-Vesper 是通过codex编写的Windows 动态锁屏与壁纸组件管理工具。它将本地图片、视频、网页 / Live2D、Wallpaper Engine 场景和可调整的组件整合在一个 Fluent 风格界面中。
+Vesper 是通过 Codex 协助改版的 Windows 动态锁屏与壁纸组件管理工具。它将本地图片、视频、网页 / Live2D、Wallpaper Engine 场景和可调整的组件整合在一个 Fluent 风格界面中。
 
 [English](README.md) · [下载安装包](https://github.com/2012983335/Vesper/releases) · [问题反馈](https://github.com/2012983335/Vesper/issues) · [哔哩哔哩主页](https://space.bilibili.com/43259549)
 
@@ -93,7 +93,7 @@ npm run check
 
 ## 组件作者与命令行
 
-[`skills/animelogon-components`](skills/animelogon-components) 提供[组件属性](skills/animelogon-components/reference/attributes.md)和[主题包格式](skills/animelogon-components/reference/theme-package.md)等作者资料。
+[组件作者参考资料](skills/animelogon-components) 提供[组件属性](skills/animelogon-components/reference/attributes.md)和[主题包格式](skills/animelogon-components/reference/theme-package.md)等作者资料。
 
 ```powershell
 vesper.exe --show library
@@ -109,5 +109,6 @@ vesper.exe --sandbox "E:\VesperSandbox" --show library
 - 维护者：[2012983335](https://github.com/2012983335)。
 - 错误与兼容性反馈：[GitHub Issues](https://github.com/2012983335/Vesper/issues)。建议附版本号、Windows 版本、壁纸类型与复现步骤；相关日志可从设置中打开。
 - 动态与联系：[哔哩哔哩主页](https://space.bilibili.com/43259549)。
+- 源码来源与保留版权：[来源声明](docs/SOURCE_NOTICES.md)。
 
 实际依赖、技术架构和授权文件见[开源项目与技术说明](docs/OPEN_SOURCE.md)。Vesper 源码沿用 [MPL-2.0](LICENSE)，第三方组件按各自许可使用。Wallpaper Engine 为独立商业软件，未随本项目分发；导入壁纸资源仍归各自作者。

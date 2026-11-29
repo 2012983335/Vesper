@@ -2,17 +2,29 @@
 
 本清单按 Vesper 1.0.0-preview.6 的源码、CMake 配置、npm 锁定依赖及随附许可文件核对。完整前端依赖以 [package-lock.json](../app/web/package-lock.json) 和构建生成的 npm 许可清单为准。
 
-## 基础项目
+## 按功能拆分的实现与依赖
 
-Vesper 基于 [helloyork/AnimeLogon](https://github.com/helloyork/AnimeLogon) 进行改版，沿用其锁屏叠层、组件格式、媒体导入、安装 / 卸载与服务架构，并保留原版权信息和 [Mozilla Public License 2.0](../LICENSE)。原项目与原作者的名称在源码授权信息中保留。
+下面分别列出每个功能的实际实现，避免把一整套应用笼统列为一个库。Windows API 是系统能力；Wallpaper Engine 是外部商业软件；它们与随源码引入的开源库分别列示。原有代码来源及版权集中记录在[来源声明](SOURCE_NOTICES.md)，不会因依赖清单细化而改变。
 
-Vesper 的改动包括界面与图标、导入入口整合、网页 / 场景接入与配置、启动和资源释放选项、组件位置调整、系统预设、离线习俗历，以及壁纸预览吸管等。应用主页和反馈入口指向当前 Vesper 仓库及维护者主页。
+| 功能 | 实现技术 / 开源依赖 | 本仓库实现位置 | 说明 |
+|---|---|---|---|
+| 主题库、设置和编辑界面 | React、React DOM、Fluent UI React、Fluent UI System Icons；WebView2 宿主 | [app/web/src](../app/web/src)、[app/src/host.cpp](../app/src/host.cpp) | React 驱动界面，原生消息接口执行系统操作 |
+| 锁屏会话与后台生命周期 | C++17、Win32、Windows 服务与会话接口 | [overlay/src](../overlay/src)、[app/src/agent.cpp](../app/src/agent.cpp) | 原生锁屏叠层、服务与管理界面分离；这些接口不是第三方开源库 |
+| 图片导入与格式规范化 | Windows Imaging Component（WIC） | [app/src/pictures.cpp](../app/src/pictures.cpp)、[common/src/image.cpp](../common/src/image.cpp) | 格式支持取决于系统编解码器 |
+| 视频与音频 | Media Foundation、Windows 音频接口 | [overlay/src/audio.cpp](../overlay/src/audio.cpp)、[common/src/audiocapture.cpp](../common/src/audiocapture.cpp)、[overlay/src](../overlay/src) | 使用系统媒体处理能力，不以 FFmpeg 作为当前打包依赖 |
+| 网页 / Live2D | WebView2、网页自己的脚本与模型资源 | [scene/src/web.cpp](../scene/src/web.cpp)、[scene/src/host.cpp](../scene/src/host.cpp) | 不把所有 Live2D 网页等同于内置同一版本 SDK；实际模型与运行脚本随作者项目提供 |
+| Wallpaper Engine 场景 | Wallpaper Engine 外部播放、Windows.Graphics.Capture、Direct3D 11 / DXGI | [scene/src](../scene/src)、[common/src/scene.cpp](../common/src/scene.cpp) | 依赖用户安装并运行 Wallpaper Engine，不是完整重写其场景引擎 |
+| 组件布局、文字和预览 | XML 组件、Direct2D、DirectWrite | [common/src/components.cpp](../common/src/components.cpp)、[render/src](../render/src)、[overlay/src/componentlayer.cpp](../overlay/src/componentlayer.cpp) | 原生组件格式和渲染代码，不能用一个第三方 UI 包替代描述 |
+| Lottie / 矢量动画 | ThorVG；内部使用 RapidJSON、LodePNG、jpgd | [scene/src/lottie.cpp](../scene/src/lottie.cpp)、[vendor/thorvg](../vendor/thorvg) | 本仓库使用 CPU 渲染子集；各解码器许可分别保留 |
+| 习俗历 | Windows.Globalization、C++/WinRT | [common/src/calendar.cpp](../common/src/calendar.cpp) | 系统农历换算，离线按日期缓存；未使用小米应用代码 |
+| 壁纸吸管 | 浏览器 Canvas、前端交互代码 | [app/web/src](../app/web/src) | 从预览帧采样，不引入 Photoshop 或独立取色库 |
+| 主题保存、主题包和安装 | 原生 C++、XML、Windows 安装 / 系统配置接口 | [common/src/theme.cpp](../common/src/theme.cpp)、[common/src/package.cpp](../common/src/package.cpp)、[installer](../installer) | 项目自身实现，不应归入 React、ThorVG 等依赖 |
+| 构建与静态检查 | CMake、MSVC、Node.js / npm、TypeScript、esbuild | [CMakeLists.txt](../CMakeLists.txt)、[app/web/package.json](../app/web/package.json)、[app/web/build.mjs](../app/web/build.mjs) | 工具链与随包运行库分开管理 |
 
 ## 直接使用的开源项目
 
 | 项目 | 本仓库版本 | 用途 | 许可及本地依据 |
 |---|---|---|---|
-| [AnimeLogon](https://github.com/helloyork/AnimeLogon) | 衍生代码基线，非单独 npm 包 | 原生锁屏、组件、安装与媒体基础 | [MPL-2.0](../LICENSE) |
 | [React / React DOM](https://github.com/facebook/react) | 19.3.0 | WebView2 中的管理界面与状态驱动渲染 | MIT；[package.json](../app/web/package.json) 及对应 npm 包许可 |
 | [Fluent UI React](https://github.com/microsoft/fluentui) | `@fluentui/react-components` 9.74.9 | 菜单、对话框、下拉框、提示及颜色控件 | MIT；前端构建生成的 npm 许可清单 |
 | [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | `@fluentui/react-icons` 2.0.343 | 界面操作图标 | MIT；图标包版权声明保留于构建许可清单 |
