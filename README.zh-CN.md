@@ -109,6 +109,5 @@ vesper.exe --sandbox "E:\VesperSandbox" --show library
 - 维护者：[2012983335](https://github.com/2012983335)。
 - 错误与兼容性反馈：[GitHub Issues](https://github.com/2012983335/Vesper/issues)。建议附版本号、Windows 版本、壁纸类型与复现步骤；相关日志可从设置中打开。
 - 动态与联系：[哔哩哔哩主页](https://space.bilibili.com/43259549)。
-- 基础项目：[AnimeLogon](https://github.com/helloyork/AnimeLogon)，保留其版权信息与 MPL-2.0 许可。
 
 实际依赖、技术架构和授权文件见[开源项目与技术说明](docs/OPEN_SOURCE.md)。Vesper 源码沿用 [MPL-2.0](LICENSE)，第三方组件按各自许可使用。Wallpaper Engine 为独立商业软件，未随本项目分发；导入壁纸资源仍归各自作者。
