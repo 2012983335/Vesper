@@ -2,7 +2,7 @@
 
 # Vesper
 
-Vesper 是基于 [AnimeLogon](https://github.com/helloyork/AnimeLogon) 改版的 Windows 动态锁屏与壁纸组件管理工具。它将本地图片、视频、网页 / Live2D、Wallpaper Engine 场景和可调整的组件整合在一个 Fluent 风格界面中。
+Vesper 是通过codex编写的Windows 动态锁屏与壁纸组件管理工具。它将本地图片、视频、网页 / Live2D、Wallpaper Engine 场景和可调整的组件整合在一个 Fluent 风格界面中。
 
 [English](README.md) · [下载安装包](https://github.com/2012983335/Vesper/releases) · [问题反馈](https://github.com/2012983335/Vesper/issues) · [哔哩哔哩主页](https://space.bilibili.com/43259549)
 
