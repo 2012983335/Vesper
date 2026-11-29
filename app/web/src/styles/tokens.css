@@ -1,0 +1,92 @@
+/* The one scale everything on the page is measured by: space on a 4 px grid, a short ladder of
+   type sizes, three corner radii, two control heights, and the colours, light or dark as Windows
+   is. Fluent's own components read the same values (src/ui/fluent.ts maps its tokens onto these). */
+:root {
+  --font: "Segoe UI Variable", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  --font-display: "Segoe UI Variable", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+
+  /* space */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s7: 28px;
+  --s8: 32px;
+  --s10: 40px;
+  --s12: 48px;
+
+  /* corners: small parts, controls, pictures and menus, cards and dialogs */
+  --r-xs: 4px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+
+  /* control heights: the pages, and the theme page's panel */
+  --h-md: 32px;
+  --h-sm: 28px;
+
+  /* light */
+  --bg: #f3f3f3;
+  --bg-stage: #e7e7e7;
+  --surface-1: #f3f3f3;
+  --surface-2: #ffffff;
+  --surface-3: #f6f6f6;
+  --surface-hover: #e6e6ea;
+  --field: #ffffff;
+  --border: rgba(0, 0, 0, .08);
+  --border-strong: rgba(0, 0, 0, .15);
+  --track: rgba(0, 0, 0, .16);
+  --text-1: rgba(0, 0, 0, .90);
+  --text-2: rgba(0, 0, 0, .61);
+  --text-3: rgba(0, 0, 0, .61);
+  --accent: #b5782e;
+  --accent-hover: #a56924;
+  --accent-press: #8d591f;
+  --on-accent: #ffffff;
+  --warn: #b7791f;
+  --danger: #c4314b;
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, .12), 0 0 0 1px var(--border-strong);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, .22), 0 0 0 1px var(--border-strong);
+  --shadow-frame: 0 12px 32px rgba(0, 0, 0, .18);
+  --scrim: rgba(0, 0, 0, .32);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #202020;
+    --bg-stage: #171717;
+    --surface-1: #252525;
+    --surface-2: #2b2b2b;
+    --surface-3: #333333;
+    --surface-hover: #3b3b3b;
+    --field: #303030;
+    --border: rgba(255, 255, 255, .075);
+    --border-strong: rgba(255, 255, 255, .14);
+    --track: rgba(255, 255, 255, .18);
+    --text-1: #ffffff;
+    --text-2: rgba(255, 255, 255, .79);
+    --text-3: rgba(255, 255, 255, .62);
+    --accent: #e3a95c;
+    --accent-hover: #edba78;
+    --accent-press: #cd964c;
+    --on-accent: #1a1a1a;
+    --warn: #e5b246;
+    --danger: #f07167;
+    --shadow-pop: 0 12px 32px rgba(0, 0, 0, .45), 0 0 0 1px var(--border-strong);
+    --shadow-dialog: 0 24px 64px rgba(0, 0, 0, .55), 0 0 0 1px var(--border-strong);
+    --shadow-frame: 0 16px 48px rgba(0, 0, 0, .5);
+    --scrim: rgba(0, 0, 0, .55);
+    color-scheme: dark;
+  }
+}
+
+
+:root { --accent-control:#a56924; }
+@media(prefers-color-scheme:dark) { :root { --accent-control:#e3a95c; } }
+@media(forced-colors:active) {
+ :root { --bg:Canvas;--bg-stage:Canvas;--surface-1:Canvas;--surface-2:Canvas;--surface-3:Canvas;--surface-hover:Highlight;--field:Canvas;--text-1:CanvasText;--text-2:CanvasText;--text-3:GrayText;--border:CanvasText;--border-strong:CanvasText;--accent:Highlight;--accent-control:Highlight;--accent-hover:Highlight;--accent-press:Highlight;--on-accent:HighlightText;--track:CanvasText;--warn:CanvasText;--danger:CanvasText;--scrim:Canvas; }
+}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="c-tiles" x1="0.05" y1="0.05" x2="0.95" y2="0.95">
+      <stop offset="0" stop-color="#F6C27A"/><stop offset="0.38" stop-color="#E4877A"/>
+      <stop offset="0.7" stop-color="#8A64AE"/><stop offset="1" stop-color="#3B3F86"/>
+    </linearGradient>
+    <radialGradient id="c-star-fill" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFBF2"/><stop offset="0.55" stop-color="#FFE7B8"/><stop offset="1" stop-color="#F4B65E"/>
+    </radialGradient>
+    <path id="c-star" d="M128 46 Q 134 122 210 128 Q 134 134 128 210 Q 122 134 46 128 Q 122 122 128 46 Z"/>
+    <mask id="c-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#fff"/>
+      <use href="#c-star" fill="#000" stroke="#000" stroke-width="14" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <g mask="url(#c-mask)" fill="url(#c-tiles)">
+    <rect x="22" y="22" width="101" height="101" rx="28"/>
+    <rect x="133" y="22" width="101" height="101" rx="28"/>
+    <rect x="22" y="133" width="101" height="101" rx="28"/>
+    <rect x="133" y="133" width="101" height="101" rx="28"/>
+  </g>
+  <use href="#c-star" fill="url(#c-star-fill)"/>
+</svg>

@@ -1,0 +1,58 @@
+// The settings app's importer, run as the signed-in user: turns what the person brings in into
+// what the elevated helper installs, staged in an import directory in the layouts store.h lists.
+// Every decoder of outside bytes (Media Foundation for videos, WIC for pictures, the zip and XML
+// readers) runs here, never in the elevated helper or the logon screen.
+#pragma once
+
+#include <atomic>
+#include <functional>
+#include <string>
+
+namespace staging {
+
+struct Result {
+    bool ok = false;
+    std::wstring error;  // one sentence for the person
+    std::wstring name;   // the theme's or component's name, for the message after the import
+};
+
+using Progress = std::function<void(double)>;
+
+// Whether the importer takes scene wallpapers: .alscene files, and theme packages whose wallpaper
+// is a scene. While this is false both are turned away with a message, and the settings app's
+// file dialogs leave .alscene out. Scenes installed before stay, still play and still export;
+// the scene code is built and tested as before.
+inline constexpr bool kTakesScenes = false;
+
+// A new, empty import directory, %LOCALAPPDATA%\Vesper\import\<12 hex digits>, by its real
+// path (junctions on the way followed); empty if it cannot be made.
+std::wstring NewImportDir();
+
+// Whether `path` is taken for a picture rather than a video, by its extension.
+bool LooksLikePicture(const std::wstring &path);
+
+// A video or a picture as a new theme, staged for --commit-package: the wallpaper normalised
+// into dir\wallpaper\ (a video transcoded, a picture decoded to image.bmp), and a theme.xml
+// that places it and the clock, named `name` (cut to a theme name's length) or, without one,
+// after the file. Videos need COM on the calling thread.
+Result Media(const std::wstring &source, const std::wstring &dir, const std::atomic<bool> &cancel,
+             const Progress &progress, const std::wstring &name = L"");
+
+// A video or a picture as a wallpaper alone, staged for --commit-wallpaper: normalised as Media
+// does, into dir itself, and named as Media names it.
+Result Wallpaper(const std::wstring &source, const std::wstring &dir, const std::atomic<bool> &cancel,
+                 const Progress &progress, const std::wstring &name = L"");
+
+// An .altheme, staged for --commit-package. The archive must pass package::Reader; its
+// theme.xml must parse; the wallpaper file it carries must be the one theme.xml names (or none
+// when theme.xml names a built-in wallpaper or none), and its component files exactly those
+// theme.xml names. Components are written normalised, the wallpaper goes through the same
+// normalisation as Media, and theme.xml is written afresh, named `name` (cut as Media cuts it)
+// when one is given (a Steam Workshop item's title), otherwise as the package names it.
+Result Package(const std::wstring &source, const std::wstring &dir, const std::atomic<bool> &cancel,
+               const Progress &progress, const std::wstring &name = L"");
+
+// A component file (.xml), staged for --commit-component as dir\component.xml, normalised.
+Result Component(const std::wstring &source, const std::wstring &dir);
+
+}  // namespace staging

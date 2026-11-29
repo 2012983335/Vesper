@@ -1,0 +1,33 @@
+/* Settings remain independently actionable rows, separated by the Windows spacing scale. */
+.group { margin-top:32px; }
+.group:first-of-type { margin-top:0; }
+.group > .t-group { margin:0 0 12px;font:600 20px/28px var(--font); }
+.card { display:grid;gap:4px;border:0;background:transparent;border-radius:0;overflow:visible; }
+.row { display:flex;align-items:center;gap:16px;min-height:64px;padding:12px 16px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2); }
+.row.has-description { min-height:72px; }
+.row .lbl { flex:1;min-width:0; }
+.row .lbl .t-cap { margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.row .ctl { flex:none;display:flex;align-items:center;gap:8px; }
+.row .ctl .select { width:220px; }
+.row .value { color:var(--text-2);font-size:12px; }
+.row .range { display:flex;align-items:center;gap:12px;width:220px; }
+.row .range .value { width:32px;text-align:right; }
+.setting-icon { display:flex;flex:none;width:20px;height:20px;color:var(--text-2); }
+.setting-icon svg { width:20px;height:20px; }
+.row.sub { padding-left:24px; }
+.row.dim .lbl, fieldset:disabled .lbl { color:var(--text-3); }
+.settings-expander { border:1px solid var(--border);border-radius:8px;background:var(--surface-2);overflow:hidden; }
+.settings-expander summary { cursor:pointer;padding:14px 16px;min-height:48px;font-weight:600; }
+.settings-dependent { display:grid;gap:4px;border:0;margin:0;padding:0 4px 4px;min-width:0; }
+.settings-dependent .row { background:var(--surface-1); }
+.row.links { flex-wrap:wrap;min-height:48px;gap:12px 20px; }
+.row.links .link { font-size:14px; }
+.sketch { flex:none;display:block; }
+.sketch rect { fill:none;stroke:var(--text-3);stroke-width:1; }
+.sketch rect.on { fill:var(--accent);stroke:var(--accent); }
+.choice .sketch { margin-bottom:4px; }
+@media(max-width:1000px) { .row { flex-wrap:wrap;gap:12px; } .row .ctl { max-width:100%; } .row .ctl .select { max-width:220px; } }
+@media(max-width:640px) { .row .ctl { width:100%;margin-left:36px; } .row .range, .row .ctl .select { flex:1;width:auto; } }
+
+.system-preset-preview { display:flex;align-items:center;justify-content:center;min-height:220px;padding:12px;background:var(--bg-stage);border-radius:8px;margin:4px 0 16px; }
+.system-preset-preview img { width:100%;max-width:900px;max-height:320px;object-fit:contain; }

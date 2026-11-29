@@ -1,0 +1,120 @@
+/* The theme library. Its notices (AnimeLogon not installed, or off) stand above the themes. */
+.page > .notice { margin-bottom: var(--s6); }
+
+/* A picture of a lock screen, at the shape of its display (--arw / --arh), its layers stacked. */
+.shot { position: relative; overflow: hidden; aspect-ratio: var(--arw) / var(--arh); background: #000; }
+.shot > img,
+.shot > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* The theme in use: its picture, and beside it what it is made of. */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(220px, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.hero .shot { align-self: start; }
+.hero .info { display: flex; flex-direction: column; min-width: 0; padding: 4px 0 4px 24px; }
+.hero .name { margin: 2px 0 var(--s4); font: 600 20px/28px var(--font); }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px var(--s4); font-size: 13px; line-height: 20px; }
+.facts dt { color: var(--text-3); }
+.facts dd { min-width: 0; }
+.hero .acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: auto; padding-top: var(--s6); }
+
+.sechead { display: flex; align-items: baseline; gap: var(--s2); margin: var(--s10) 0 var(--s4); }
+.sechead.first { margin-top: 0; }
+
+/* A theme for each display. */
+.screens {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--s4);
+  padding: var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.screen { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.screen .shot { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--r-md); cursor: pointer; }
+.screen figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); font-size: 13px; line-height: 20px; }
+
+/* Every theme. */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: var(--s6) var(--s4); }
+.tcard { position: relative; min-width: 0; }
+.tcard .hit {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.tcard .hit:focus-visible { outline: none; }
+.tcard .thumb { position: relative; overflow: hidden; aspect-ratio: 16 / 10; border-radius: var(--r-md); background: #000; }
+.tcard .thumb > img,
+.tcard .thumb > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tcard .thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--border);
+  pointer-events: none;
+  transition: box-shadow .12s;
+}
+.tcard:hover .thumb::after { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.tcard.use .thumb,
+.tcard .hit:focus-visible .thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tcard .meta { padding: 10px 2px 0; }
+.tcard .nm { font-size: 14px; line-height: 20px; }
+
+/* 自定义 and the menu, over the picture's lower right corner while the card is pointed at. */
+.tcard .over {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  width: 100%;
+  aspect-ratio: var(--arw) / var(--arh);
+  padding: var(--s2);
+  pointer-events: none;
+}
+.tcard .hov { display: flex; gap: 6px; opacity: 0; pointer-events: auto; transition: opacity .12s; }
+.tcard:hover .hov,
+.tcard:focus-within .hov,
+.tcard .hov.shown { opacity: 1; }
+.hov .btn { background: rgba(20, 20, 22, .94); border-color: rgba(255, 255, 255, .12); color: #fff; }
+.hov .btn:hover { background: rgba(40, 40, 44, .9); }
+
+@media (max-width: 900px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tcard .hov, .tcard .thumb::after { transition: none; }
+}
+
+.hero .shot { border-radius:8px; }
+.hero .name { font-size:20px;line-height:28px;margin-top:6px;white-space:normal;overflow-wrap:anywhere; }
+.facts { font-size:12px;line-height:18px;gap:6px 12px; }
+.hero .acts { padding-top:20px; }
+.grid { grid-template-columns:repeat(auto-fill,minmax(208px,1fr));gap:24px 16px; }
+.tcard .hit { border:1px solid var(--border);border-radius:8px;padding:4px;background:var(--surface-2); }
+.tcard .meta { padding:10px 8px; }
+.tcard .over { top:4px;left:4px;width:calc(100% - 8px); }
+.tcard.use .hit { outline:2px solid var(--accent);outline-offset:1px; }
+.tcard.use .thumb { outline:none; }
+.in-use { position:absolute;z-index:2;left:8px;top:8px;background:var(--accent-control);color:var(--on-accent);border-radius:4px;font-size:12px;font-weight:600;padding:2px 8px; }
+.preset-strip { display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-block:24px;padding:12px 0;border-bottom:1px solid var(--border); }
+.preset-strip strong { margin-right:auto;font-weight:600; }
+.empty-state { padding:40px 24px;text-align:center;color:var(--text-2);border:1px dashed var(--border-strong);border-radius:8px; }
+.empty-state h3 { color:var(--text-1);font-size:20px;margin-bottom:8px; }
+.empty-state p { margin-bottom:16px; }
+@media(min-width:900px) and (max-width:1100px) { .hero { grid-template-columns:minmax(0,1.4fr) minmax(190px,1fr); } }
+@media(max-width:900px) { .hero .info { padding:16px 0 0; } }
+@media(forced-colors:active) { .in-use { forced-color-adjust:none;background:Highlight;color:HighlightText; } .tcard.use .hit { outline-color:Highlight; } .hov .btn { background:ButtonFace;color:ButtonText;border-color:ButtonText; } }
