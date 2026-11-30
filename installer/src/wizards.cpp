@@ -20,14 +20,12 @@ namespace {
 
 // Control ids; 1 and 2 are IDOK and IDCANCEL, which the dialog manager sends for Enter and Esc.
 enum : int {
-    kLanguage = 101, kNext, kCancel, kBack, kBrowse, kDesktop, kFinish, kOpenApp, kLicense, kRetry, kLogs, kClose,
+    kLanguage = 101, kNext, kCancel, kBack, kBrowse, kDesktop, kFinish, kOpenApp, kRetry, kLogs, kClose,
     kPurge, kUninstall
 };
 
 // What the working thread tells the window.
 constexpr UINT kProgress = WM_APP + 1, kBlocked = WM_APP + 2, kFinished = WM_APP + 3;
-
-constexpr const wchar_t *kLicenseUrl = L"https://github.com/helloyork/AnimeLogon/blob/master/LICENSE";
 
 const std::wstring &Version() {
     static const std::wstring v = animelogon::FromUtf8(ANIMELOGON_VERSION);
@@ -89,7 +87,6 @@ void InstallWizard::Build(Builder &b) {
             }
         }
         if (update) b.Para(Tr("setup.welcome.keep"), Tone::Secondary);
-        b.StartButton(kLicense, Tr("setup.license"), true);
         b.Button(kNext, Tr(update ? "button.update" : "button.next"), true);
         b.Button(kCancel, Tr("button.cancel"), false);
         break;
@@ -154,7 +151,6 @@ void InstallWizard::OnClick(int id) {
     if (preview) return;
     switch (id) {
     case kLanguage: ChooseLanguage(); break;
-    case kLicense: OpenAsDesktopUser(kLicenseUrl); break;
     case kNext:
         if (page == Page::Welcome && installedVersion.empty()) {
             page = Page::Location;

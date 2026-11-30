@@ -130,3 +130,20 @@ TEST(TraditionalCalendarHandlesNewYearAndLeapMonth) {
     style.hours=ClockHours::H12;
     CHECK(FillText(L"{time.hour}:{time.minute}",cn,style,t)==L"10:08");
 }
+TEST(EnglishWordClockRemainsLiveAcrossQuarterHoursAndMidnight){
+    SYSTEMTIME time{};time.wYear=2026;time.wMonth=11;time.wDay=30;
+    const auto format=StandardFormat(L"en-US");ClockStyle style;
+    CHECK(FillText(L"{time.words.en}",format,style,time)==L"twelve o'clock");
+    time.wHour=18;time.wMinute=15;
+    CHECK(FillText(L"{time.words.en}",format,style,time)==L"quarter past six");
+    time.wMinute=30;
+    CHECK(FillText(L"{time.words.en.lead} {time.words.en.tail}",format,style,time)==L"half past six");
+    time.wMinute=45;
+    CHECK(FillText(L"{time.words.en}",format,style,time)==L"quarter to seven");
+    time.wHour=23;time.wMinute=59;
+    CHECK(FillText(L"{time.words.en}",format,style,time)==L"one minutes to twelve");
+    for(unsigned hour=0;hour<24;++hour)for(unsigned minute=0;minute<60;++minute){
+        time.wHour=(WORD)hour;time.wMinute=(WORD)minute;
+        CHECK(FillText(L"{time.words.en}",format,style,time)==FillText(L"{time.words.en.lead} {time.words.en.tail}",format,style,time));
+    }
+}

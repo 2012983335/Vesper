@@ -767,7 +767,6 @@
   "setup.failed.log": "インストール ログ: {path}",
   "setup.failed.title": "インストールが完了しませんでした",
   "setup.language": "言語",
-  "setup.license": "MPL 2.0 ライセンス",
   "setup.location.desktop": "デスクトップにショートカットを作成する",
   "setup.location.outside": "{root} 内のフォルダーを選んでください。",
   "setup.location.pick": "インストール先の選択",
@@ -1185,7 +1184,7 @@
   "rainmeter.reading": "Reading Rainmeter components…",
   "rainmeter.failed": "Could not convert this component: {why}",
   "rainmeter.choose": "Choose a component to convert",
-  "rainmeter.scope": "対応する時計・日付・文字・静止装飾画像をネイティブウィジェットに変換し、エディターで調整できます。スクリプト、プラグイン、スペクトラム、クリック操作は実行しません。フォントのインストールが必要です。",
+  "rainmeter.scope": "対応する時計・日付・バッテリー・メディアの文字と静止装飾をネイティブウィジェットに変換します。スクリプト、スペクトラム、クリック操作は実行しません。フォントのインストールが必要です。",
   "rainmeter.convert": "Import native component",
   "rainmeter.partial": "一部変換可能です。未対応の表示要素 {count} 個を省略しました。",
   "rainmeter.skipped": "他の設定 {count} 個は変換できませんでした。詳細を確認できます。",
@@ -1197,8 +1196,10 @@
   "label.两位年份": "Two-digit year",
   "rainmeter.complete": "ネイティブウィジェットに変換可能",
   "rainmeter.details": "変換できなかった設定を表示",
-  "rainmeter.reason.runtime": "Rainmeter のスクリプトやプラグインに依存し、独立した時計・日付が見つかりません。",
+  "rainmeter.reason.runtime": "スクリプトまたは未対応のデータソースに依存し、変換可能な動的テキストがありません。",
   "rainmeter.reason.include": "参照ファイルが見つからない、パッケージ外にある、または読み取れません。",
   "rainmeter.reason.limit": "レイアウトまたは画像がネイティブウィジェットの制限を超えています。",
-  "rainmeter.reason.clock": "対応する時計・日付の文字が見つかりません。"
+  "rainmeter.reason.clock": "対応する動的テキスト（時計・日付・バッテリー・メディア）がありません。",
+  "label.装饰": "装飾",
+  "label.英文文字时钟": "英語の文字時計"
 }

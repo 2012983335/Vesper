@@ -60,6 +60,7 @@ TEST(RainmeterUnsupportedMeasuresDoNotBecomeInertClockText){
     rainmeter::Component component;std::wstring why;
     CHECK(!rainmeter::ConvertText(L"[X]\nMeasure=Plugin\nPlugin=RunCommand\n[Text]\nMeter=String\nMeasureName=X\nText=%1",L"Plugin",&component,&why));
     CHECK(!rainmeter::ConvertText(L"[T]\nMeasure=Time\nFormat=%Q\n[Text]\nMeter=String\nMeasureName=T\nText=%1",L"Unsupported",&component,&why));
+    CHECK(!rainmeter::ConvertText(L"[T]\nMeasure=Time\nFormat=%H\n[Text]\nMeter=String\nMeasureName=T\nText=%10",L"Unsupported measure index",&component,&why));
     CHECK(!rainmeter::ConvertText(L"[Background]\nMeter=Image\nImageName=test.png",L"Image",&component,&why));
 }
 TEST(ImportedClockTokensRespectTheGlobalHourAndDateSettings){
@@ -91,6 +92,32 @@ TEST(RainmeterDirectClockReferencesAndHexColorsAreConverted){
     CHECK(component.xml.find("{time.hour}:{time.minute}")!=std::string::npos);
     CHECK(component.xml.find("#FFCC00")!=std::string::npos);
 }
+TEST(RainmeterNestedThemeVariablesResolveLikeRealRefractClocks){
+    rainmeter::Component component;std::wstring why;
+    const auto clock=L"[Variables]\nTheme=4\nInk=[#Palette[#Theme]]\nPalette4=65,191,134,255\n[Style]\nFontColor=#Ink#\nFontSize=16\n[T]\nMeasure=Time\nFormat=%H:%M\n[M]\nMeter=String\nMeterStyle=Style\nMeasureName=T\nText=%1\n";
+    CHECK(rainmeter::ConvertText(clock,L"Nested clock",&component,&why));
+    CHECK(component.xml.find("#41BF86FF")!=std::string::npos);
+    CHECK(component.xml.find("{time.hour}:{time.minute}")!=std::string::npos);
+    CHECK(!rainmeter::ConvertText(L"[Variables]\nInk=[#Ink]\n[T]\nMeasure=Time\nFormat=%H\n[M]\nMeter=String\nMeasureName=T\nFontColor=#Ink#\n",L"Cyclic",&component,&why));
+}
+TEST(RainmeterSolidBackdropsAndStaticPathBordersPreserveClockDecoration){
+    rainmeter::Component component;std::wstring why;
+    const auto clock=L"[T]\nMeasure=Time\nFormat=%H:%M\n[Background]\nMeter=Image\nW=400\nH=160\nSolidColor=0,0,0,1\n[Border]\nMeter=Shape\nShape=Path Border | StrokeWidth 1 | Stroke Color 65,191,134,255 | Fill Color 0,0,0,0\nBorder=5,15 | LineTo 5,10 | LineTo 395,10 | LineTo 395,15\n[M]\nMeter=String\nMeasureName=T\nFontColor=65,191,134,255\n";
+    CHECK(rainmeter::ConvertText(clock,L"Decorated clock",&component,&why));
+    CHECK(component.note.empty());
+    skin::Skin parsed;CHECK(skin::Parse(component.xml,&parsed,&why));
+    const auto resolved=skin::Resolve(parsed,{});
+    CHECK(resolved.panels.size()==2&&!resolved.panels[0].imagePixels.empty());
+    CHECK(component.xml.find("display-width=\"3.7037\"")==std::string::npos);
+}
+TEST(RainmeterInvisibleHitAreasAndEmptyTitlesDoNotBecomeEmptyEditorPanels){
+    rainmeter::Component component;std::wstring why;
+    CHECK(rainmeter::ConvertText(L"[T]\nMeasure=Time\nFormat=%H:%M\n[Hit]\nMeter=Image\nW=400\nH=160\nSolidColor=0,0,0,1\n[Title]\nMeter=String\nText=\n[Clock]\nMeter=String\nMeasureName=T\nX=10R\n",L"Clock",&component,&why));
+    CHECK(component.note.empty());
+    skin::Skin parsed;CHECK(skin::Parse(component.xml,&parsed,&why));
+    CHECK(skin::Resolve(parsed,{}).panels.size()==1);
+    CHECK(component.xml.find("label=\""+ToUtf8(L"时间")+"\"")!=std::string::npos);
+}
 TEST(RainmeterAuthorAndLicenseMetadataSurviveLongerCredits){
     rainmeter::Component component;std::wstring why;
     const auto input=std::wstring(L"[Metadata]\nAuthor=Example artist\nLicense=Creative Commons Attribution ShareAlike 4.0\n")+sample;
@@ -100,4 +127,20 @@ TEST(RainmeterAuthorAndLicenseMetadataSurviveLongerCredits){
     CHECK(rainmeter::ConvertText(L"[Metadata]\nAuthor=Example artist\nLicense=Creative Commons Attribution ShareAlike 4.0\n[T]\nMeasure=Time\nFormat=%H:%M\n[M]\nMeter=String\nMeasureName=T\n",L"Credits",&component,&why));
     CHECK(component.author==L"Example artist | Creative Commons Attribution ShareAlike 4.0");
     CHECK(component.xml.find("ShareAlike 4.0")!=std::string::npos);
+}
+TEST(RainmeterStylesRespectOrderAndHiddenOverrides){
+    rainmeter::Component component;std::wstring why;
+    CHECK(rainmeter::ConvertText(L"[T]\nMeasure=Time\nFormat=%H:%M\n[A]\nFontColor=255,0,0\nHidden=1\n[B]\nFontColor=0,255,0\n[M]\nMeter=String\nMeterStyle=A|B\nHidden=0\nMeasureName=T\n[Later]\nMeter=String\nMeasureName=T\nX=10R\n[A]\nFontSize=24\n",L"Styles",&component,&why));
+    CHECK(component.xml.find("#00FF00FF")!=std::string::npos);
+    skin::Skin parsed;CHECK(skin::Parse(component.xml,&parsed,&why));
+    CHECK(skin::Resolve(parsed,{}).panels.size()==2);
+}
+TEST(RainmeterKnownNativeMeasuresDoNotRequireTheirPluginsToRun){
+    rainmeter::Component component;std::wstring why;
+    CHECK(rainmeter::ConvertText(L"[Battery]\nMeasure=Plugin\nPlugin=PowerPlugin.dll\nPowerState=Percent\n[Unused]\nMeasure=Script\nScriptFile=never.lua\n[M]\nMeter=String\nMeasureName=Battery\nMeasureName2=Unused\nText=%1%\n",L"Battery",&component,&why));
+    CHECK(component.xml.find("{battery.percent}%")!=std::string::npos);
+    CHECK(component.xml.find("never.lua")==std::string::npos);
+    CHECK(rainmeter::ConvertText(L"[Song]\nMeasure=NowPlaying\nPlayerType=Title\n[M]\nMeter=String\nText=[&Song]\n",L"Song",&component,&why));
+    CHECK(component.xml.find("{media.title}")!=std::string::npos);
+    CHECK(!rainmeter::ConvertText(L"[Song]\nMeasure=NowPlaying\nPlayerType=Title\nSubstitute=a:b\n[M]\nMeter=String\nText=[Song]\n",L"Unsupported substitution",&component,&why));
 }

@@ -1,5 +1,31 @@
 # 更新说明 / Changelog
 
+## 1.0.8 — 2026-11-30
+
+- 移除安装器欢迎／更新页的 MPL 2.0 许可证入口及旧链接。
+- 安装包不再携带主项目的 LICENSE.txt；源码 LICENSE 与第三方许可证、声明保持保留。
+- 覆盖安装时清理旧版安装目录中的 LICENSE.txt。
+
+Removed the installer's MPL link and standalone project license payload. Source licensing and third-party notices remain in place.
+
+## 1.0.7 — 2026-11-30
+
+- 修复 Refract Text Clock 只显示日期、缺少主要时钟内容的问题：对已确认脚本内容提供原生英文文字时钟适配，不运行 Lua。
+- 文字时钟采用两行排版，随分钟更新；通过完整 24 小时时间范围及跨午夜检查。
+- 不再将透明感应底板、空标题转换为可编辑的空面板；时间、日期、装饰显示明确名称。
+- 新配置需从原始套件重新导入，旧的部分转换结果不会自动补全；未知脚本及频谱的限制不变。
+
+Refract Text Clock now uses a verified, content-matched native adapter instead of losing its main clock text. Invisible hit areas and empty titles no longer become editor panels. No Lua interpreter or Rainmeter background process is added. Previously converted components must be imported again.
+
+## 1.0.6 — 2026-11-30
+
+- 按 Rainmeter 的引用、嵌套变量、样式覆盖及绘制顺序修复转换逻辑，解决真实 Refract 套件中的四个数字时钟全部被拒绝的问题。
+- 保留兼容的纯色背景和简单路径边框；支持直接 measure 引用及已隐藏元素的样式覆盖。
+- 将电量百分比和部分 NowPlaying 文字映射到现有原生数据源，不执行第三方插件；仍不运行 Lua、频谱或点击动作。
+- 使用用户提供的原始 Refract RMSKIN 验证四个数字时钟完整转换，并增加循环变量、样式优先级及数据源转换回归检查。
+
+Rainmeter conversion now resolves nested theme variables, include ordering and style overrides, preserving solid backgrounds and simple static borders. All four digital clocks in the original Refract suite convert without omitted meters. Supported battery/media fields use Vesper's existing native sources; arbitrary plugins and scripts remain unsupported.
+
 ## 1.0.5 — 2026-11-30
 
 - 修复雨滴组件扫描及图片转换占用界面线程的问题，导入过程改为后台执行。

@@ -4,6 +4,7 @@
 #include "animelogon/secure.h"
 #include "animelogon/skin.h"
 #include "animelogon/skinimage.h"
+#include "animelogon/sha256.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 #include "animelogon/text.h"
@@ -25,18 +26,45 @@ std::wstring Lower(std::wstring s){for(auto &c:s)c=(wchar_t)towlower(c);return s
 std::wstring Trim(std::wstring s){auto a=s.find_first_not_of(L" \t\r\n"),b=s.find_last_not_of(L" \t\r\n");return a==s.npos?L"":s.substr(a,b-a+1);}
 std::wstring Get(const Values &v,const wchar_t *key,const wchar_t *fallback=L""){auto it=v.find(key);return it==v.end()?fallback:it->second;}
 std::vector<Section> Parse(const std::wstring &text){
-    std::vector<Section> sections;std::wistringstream in(text);std::wstring line;
-    while(std::getline(in,line)){line=Trim(line);if(line.empty()||line[0]==L';'||line[0]==0xFEFF)continue;
-        if(line.front()==L'['&&line.back()==L']'){const auto name=Lower(Trim(line.substr(1,line.size()-2)));auto it=std::find_if(sections.begin(),sections.end(),[&](const auto &s){return s.name==name;});if(it==sections.end())sections.push_back({name,{}});else {auto copy=*it;sections.erase(it);sections.push_back(std::move(copy));}continue;}
-        auto eq=line.find(L'=');if(eq!=line.npos&&!sections.empty())sections.back().values[Lower(Trim(line.substr(0,eq)))]=Trim(line.substr(eq+1));
-    }return sections;
+    std::vector<Section> sections;std::wistringstream in(text);std::wstring line;size_t current=0;
+    while(std::getline(in,line)){
+        line=Trim(line);if(line.empty()||line[0]==L';'||line[0]==0xFEFF)continue;
+        if(line.front()==L'['&&line.back()==L']'){
+            const auto name=Lower(Trim(line.substr(1,line.size()-2)));
+            const auto found=std::find_if(sections.begin(),sections.end(),[&](const Section &section){return section.name==name;});
+            current=(size_t)(found-sections.begin());
+            if(found==sections.end())sections.push_back({name,{}});
+            continue;
+        }
+        const auto equal=line.find(L'=');
+        if(equal!=line.npos&&!sections.empty())sections[current].values[Lower(Trim(line.substr(0,equal)))]=Trim(line.substr(equal+1));
+    }
+    return sections;
 }
-std::wstring Expand(std::wstring text,const Values &vars){
-    for(int pass=0;pass<12;++pass){bool changed=false;size_t at=0;
-        while((at=text.find(L'#',at))!=text.npos){const auto end=text.find(L'#',at+1);if(end==text.npos)break;auto it=vars.find(Lower(text.substr(at+1,end-at-1)));if(it==vars.end()){at=end+1;continue;}text.replace(at,end-at+1,it->second);at+=it->second.size();changed=true;if(text.size()>4096)return L"";}
-        if(!changed)break;
-    }return text;
+std::wstring ExpandValue(const std::wstring &text,const Values &vars,unsigned depth,unsigned &budget){
+    if(depth>16||text.size()>4096)return L"#UNRESOLVED#";
+    std::wstring result;
+    for(size_t at=0;at<text.size();){
+        size_t end=text.npos;std::wstring key;
+        if(text[at]==L'['&&at+1<text.size()&&text[at+1]==L'#'){
+            unsigned brackets=1;size_t cursor=at+2;
+            for(;cursor<text.size();++cursor){if(text[cursor]==L'[')++brackets;else if(text[cursor]==L']'&&!--brackets)break;}
+            if(cursor<text.size()){end=cursor;key=ExpandValue(text.substr(at+2,end-at-2),vars,depth+1,budget);}
+        }else if(text[at]==L'#'){
+            end=text.find(L'#',at+1);
+            if(end!=text.npos)key=text.substr(at+1,end-at-1);
+        }
+        const auto value=vars.find(Lower(key));
+        if(end!=text.npos&&value!=vars.end()){
+            if(!budget)return L"#UNRESOLVED#";
+            --budget;
+            result+=ExpandValue(value->second,vars,depth+1,budget);at=end+1;
+        }else result+=text[at++];
+        if(result.size()>4096)return L"#UNRESOLVED#";
+    }
+    return result;
 }
+std::wstring Expand(const std::wstring &text,const Values &vars){unsigned budget=256;return ExpandValue(text,vars,0,budget);}
 // Arithmetic used for dimensions and positions; no functions, scripts or commands.
 struct Number {
     const wchar_t *p;bool ok=true;
@@ -56,6 +84,22 @@ bool Color(std::wstring value,std::wstring *out){
 bool TimeFormat(const std::wstring &value,std::wstring *out){
     static const std::map<wchar_t,const wchar_t*> tokens{{L'H',L"{time.hour}"},{L'I',L"{time.hour}"},{L'M',L"{time.minute}"},{L'S',L"{time.second}"},{L'p',L"{ampm}"},{L'A',L"{weekday}"},{L'a',L"{weekday.short}"},{L'B',L"{month}"},{L'b',L"{month.short}"},{L'm',L"{month.number}"},{L'd',L"{day.padded}"},{L'Y',L"{year}"},{L'y',L"{year.short}"}};
     out->clear();for(size_t n=0;n<value.size();++n){if(value[n]!=L'%'){*out+=value[n];continue;}if(++n>=value.size())return false;bool unpadded=value[n]==L'#';if(unpadded&&++n>=value.size())return false;if(value[n]==L'%'){*out+=L'%';continue;}auto it=tokens.find(value[n]);if(it==tokens.end())return false;*out+=unpadded&&value[n]==L'd'?L"{day}":it->second;}return true;
+}
+bool NativeValue(const Values &source,const Values &variables,std::wstring *out){
+    const auto read=[&](const wchar_t *key){return Expand(Get(source,key),variables);};
+    const auto type=Lower(read(L"measure"));
+    if(source.count(L"substitute"))return false;
+    if(type==L"time")return TimeFormat(Expand(Get(source,L"format",L"%H:%M:%S"),variables),out);
+    const auto plugin=Lower(std::filesystem::path(read(L"plugin")).filename().wstring());
+    if(type==L"plugin"&&(plugin==L"power"||plugin==L"powerplugin"||plugin==L"powerplugin.dll")&&Lower(read(L"powerstate"))==L"percent"){
+        *out=L"{battery.percent}";return true;
+    }
+    if(type==L"nowplaying"||(type==L"plugin"&&(plugin==L"nowplaying"||plugin==L"nowplaying.dll"))){
+        const std::map<std::wstring,std::wstring> fields{{L"title",L"{media.title}"},{L"artist",L"{media.artist}"},{L"album",L"{media.album}"},{L"position",L"{media.position}"},{L"duration",L"{media.duration}"}};
+        const auto field=fields.find(Lower(read(L"playertype")));if(field==fields.end())return false;
+        *out=field->second;return true;
+    }
+    return false;
 }
 bool Decode(const std::wstring &path,std::wstring *text){
     std::vector<uint8_t> bytes;if(!secure::ReadFileBytes(path,&bytes,512*1024))return false;
@@ -79,6 +123,57 @@ bool Includes(const std::wstring &path,const std::wstring &root,Values &vars,std
                 if(!Includes(target,root,vars,seen,out,depth+1))return false;*out+=L"\n["+section+L"]\n";continue;}
         }*out+=line+L"\n";if(out->size()>1024*1024)return false;
     }seen.erase(Lower(full));return true;
+}
+bool PixelColor(const std::wstring &text,uint8_t (&pixel)[4]){
+    std::wstring color;if(!Color(text,&color)||(color.size()!=7&&color.size()!=9))return false;
+    unsigned rgba[4]{255,255,255,255};
+    for(size_t k=0;k<(color.size()-1)/2;++k){const int a=skinimage::Digit(color[1+k*2]),b=skinimage::Digit(color[2+k*2]);if(a<0||b<0)return false;rgba[k]=a*16+b;}
+    for(size_t k=0;k<3;++k)pixel[k]=(uint8_t)(rgba[2-k]*rgba[3]/255);
+    pixel[3]=(uint8_t)rgba[3];return true;
+}
+// Static, axis-aligned path strokes become fixed pixels. Dynamic paths remain unsupported.
+bool PathDecoration(const Values &values,unsigned *width,unsigned *height,std::wstring *pixels){
+    struct Segment {double x,y,endX,endY,stroke;uint8_t color[4];};
+    std::vector<Segment> segments;double right=0,bottom=0;
+    auto point=[](std::wstring value,double *x,double *y){const auto comma=value.find(L',');return comma!=value.npos&&Numeric(Trim(value.substr(0,comma)),x)&&Numeric(Trim(value.substr(comma+1)),y)&&*x>=0&&*y>=0&&*x<510&&*y<510;};
+    for(unsigned i=1;i<=8;++i){
+        const auto key=i==1?L"shape":L"shape"+std::to_wstring(i);const auto found=values.find(key);if(found==values.end())break;
+        std::wistringstream options(found->second);std::wstring option;
+        if(!std::getline(options,option,L'|'))return false;option=Trim(option);
+        if(Lower(option).rfind(L"path ",0)!=0)return false;
+        const auto path=values.find(Lower(Trim(option.substr(5))));if(path==values.end())return false;
+        Segment style{};style.stroke=1;style.color[3]=255;bool clearFill=false;
+        while(std::getline(options,option,L'|')){
+            option=Trim(option);const auto lower=Lower(option);
+            if(lower.rfind(L"strokewidth ",0)==0){if(!Numeric(Trim(option.substr(12)),&style.stroke)||style.stroke<=0||style.stroke>8)return false;}
+            else if(lower.rfind(L"stroke color ",0)==0){if(!PixelColor(Trim(option.substr(13)),style.color))return false;}
+            else if(lower.rfind(L"fill color ",0)==0){uint8_t color[4]{};if(!PixelColor(Trim(option.substr(11)),color)||color[3])return false;clearFill=true;}
+            else return false;
+        }
+        if(!clearFill)return false;
+        std::wistringstream commands(path->second);std::wstring command;double x=0,y=0;
+        if(!std::getline(commands,command,L'|')||!point(Trim(command),&x,&y))return false;
+        while(std::getline(commands,command,L'|')){
+            command=Trim(command);if(Lower(command).rfind(L"lineto ",0)!=0)return false;
+            double endX=0,endY=0;if(!point(Trim(command.substr(7)),&endX,&endY)||(x!=endX&&y!=endY))return false;
+            style.x=x;style.y=y;style.endX=endX;style.endY=endY;segments.push_back(style);
+            if(segments.size()>64)return false;
+            right=std::max(right,std::max(x,endX)+style.stroke);bottom=std::max(bottom,std::max(y,endY)+style.stroke);x=endX;y=endY;
+        }
+    }
+    if(segments.empty())return false;
+    *width=(unsigned)std::ceil(right)+1;*height=(unsigned)std::ceil(bottom)+1;
+    if(*width>512||*height>512)return false;
+    std::vector<uint8_t> raw(size_t(*width)*(*height)*4);
+    for(const auto &line:segments){
+        const int radius=(int)std::floor(line.stroke/2);
+        const int left=std::max(0,(int)std::lround(std::min(line.x,line.endX))-radius);
+        const int top=std::max(0,(int)std::lround(std::min(line.y,line.endY))-radius);
+        const int lastX=std::min((int)*width-1,(int)std::lround(std::max(line.x,line.endX))+radius);
+        const int lastY=std::min((int)*height-1,(int)std::lround(std::max(line.y,line.endY))+radius);
+        for(int y=top;y<=lastY;++y)for(int x=left;x<=lastX;++x)std::copy(std::begin(line.color),std::end(line.color),raw.begin()+(size_t(y)*(*width)+x)*4);
+    }
+    *pixels=skinimage::Encode(raw);return !pixels->empty();
 }
 bool Decoration(const std::wstring &path,unsigned *width,unsigned *height,double *naturalWidth,double *naturalHeight,const std::wstring &tint,std::wstring *pixels) {
     using Microsoft::WRL::ComPtr;
@@ -112,22 +207,43 @@ static bool Convert(const std::wstring &ini,const std::wstring &name,const std::
     std::map<std::wstring,Values> table;for(const auto &s:sections)table[s.name]=s.values;
     auto vars=external;for(const auto &[key,value]:table[L"variables"])vars[key]=value;
     auto resolve=[&](const std::wstring &v){return Expand(v,vars);};
-    struct Meter {std::wstring text,font,color,align,weight,style,casing,pixels;unsigned imageWidth=0,imageHeight=0;double x=0,y=0,width=0,height=0,px=0;};
-    std::vector<Meter> meters;int skipped=0;bool clock=false;double previousX=0,previousY=0,previousW=0,previousH=0;
+    std::set<std::wstring> wordClocks;
+    for(const auto &section:sections){
+        if(Lower(Get(section.values,L"measure"))!=L"script"||boundaryRoot.empty())continue;
+        const auto path=Full((std::filesystem::path(directory)/resolve(Get(section.values,L"scriptfile"))).wstring());
+        if(Lower(path).rfind(Lower(Full(boundaryRoot)+L"\\"),0)!=0)continue;
+        std::wstring script;if(!Decode(path,&script)||script.size()>8192)continue;
+        script.erase(std::remove(script.begin(),script.end(),L'\r'),script.end());const auto bytes=ToUtf8(Trim(script));
+        // Only this verified Refract script writes the supported phrase to MeterData.
+        // A filename alone is never enough to treat an arbitrary Lua file as a clock.
+        if(Sha256Of(bytes.data(),bytes.size())==L"adc162b3e8780535771015c28fe41ab6f33e5377e25f2b39fc8530d4ae2bceb8")wordClocks.insert(section.name);
+    }
+    struct Meter {std::wstring text,text2,label,font,color,align,weight,style,casing,pixels;unsigned imageWidth=0,imageHeight=0;double x=0,y=0,width=0,height=0,px=0;};
+    std::vector<Meter> meters;int skipped=0;bool hasData=false;double previousX=0,previousY=0,previousW=0,previousH=0;
     bool runtime=false;for(const auto &section:sections){const auto measure=Lower(Get(section.values,L"measure"));if(measure==L"plugin"||measure==L"script")runtime=true;}
     for(const auto &section:sections){auto values=section.values;if(!values.count(L"meter"))continue;
         if(keepGoing&&!keepGoing())return false;
-        if(Lower(resolve(Get(values,L"hidden",L"0")))==L"1")continue;
-        Values merged;std::wistringstream styles(Get(values,L"meterstyle"));std::wstring style;
+        vars[L"currentsection"]=section.name;
+        Values merged;std::wistringstream styles(resolve(Get(values,L"meterstyle")));std::wstring style;
         while(std::getline(styles,style,L'|'))for(const auto &[k,v]:table[Lower(Trim(style))])merged[k]=v;
         for(const auto &[k,v]:values)merged[k]=v;for(auto &[k,v]:merged)v=resolve(v);
+        if(Lower(Get(merged,L"hidden",L"0"))==L"1")continue;
         const auto kind=Lower(Get(merged,L"meter"));
-        if(kind==L"image") {
-            Meter image;const auto filename=Get(merged,L"imagename");
+        if(kind==L"image"||kind==L"shape") {
+            Meter image;bool hitArea=false;const auto filename=Get(merged,L"imagename");
             const auto path=Full((std::filesystem::path(directory)/filename).wstring());
             const auto boundary=Lower(Full(boundaryRoot)+L"\\");
             const auto extension=Lower(std::filesystem::path(path).extension().wstring());
-            if(boundaryRoot.empty()||filename.empty()||filename.find_first_of(L"[]#")!=filename.npos||
+            if(merged.count(L"container")){++skipped;continue;}
+            if(kind==L"shape"){
+                if(!PathDecoration(merged,&image.imageWidth,&image.imageHeight,&image.pixels)){++skipped;continue;}
+                image.width=image.imageWidth;image.height=image.imageHeight;
+            }else if(filename.empty()&&merged.count(L"solidcolor")&&!merged.count(L"solidcolor2")&&!merged.count(L"measurename")){
+                uint8_t pixel[4]{};if(!PixelColor(Get(merged,L"solidcolor"),pixel)){++skipped;continue;}
+                hitArea=pixel[3]<=1;
+                image.imageWidth=image.imageHeight=1;image.width=image.height=1;
+                image.pixels=skinimage::Encode(std::vector<uint8_t>(std::begin(pixel),std::end(pixel)));
+            }else if(boundaryRoot.empty()||filename.empty()||filename.find_first_of(L"[]#")!=filename.npos||
                (extension!=L".png"&&extension!=L".jpg"&&extension!=L".jpeg"&&extension!=L".bmp")||
                Lower(path).rfind(boundary,0)!=0||merged.count(L"measurename")||merged.count(L"imagerotate")||merged.count(L"imagecrop")||merged.count(L"imagematrix")||
                !Decoration(path,&image.imageWidth,&image.imageHeight,&image.width,&image.height,Get(merged,L"imagetint"),&image.pixels)){++skipped;continue;}
@@ -141,29 +257,41 @@ static bool Convert(const std::wstring &ini,const std::wstring &name,const std::
                 auto value=Get(merged,key,L"0");bool relative=!value.empty()&&(value.back()==L'r'||value.back()==L'R');bool edge=relative&&value.back()==L'R';if(relative)value.pop_back();double n=0;
                 if(!Numeric(value,&n))return false;*target=n+(relative?previous+(edge?extent:0):0);return true;};
             if(!position(L"x",previousX,previousW,&image.x)||!position(L"y",previousY,previousH,&image.y)){++skipped;continue;}
-            image.align=L"left";image.px=108;
+            image.align=L"left";image.px=108;image.label=L"装饰";
             if(merged.count(L"imagealpha")){double alpha=0;if(!Numeric(Get(merged,L"imagealpha"),&alpha)||alpha<0||alpha>255){++skipped;continue;}image.color=Format(L"%.5f",alpha/255.);}
             previousX=image.x;previousY=image.y;previousW=image.width;previousH=image.height;
+            if(hitArea)continue; // Rainmeter uses alpha 0/1 rectangles only to receive mouse input.
             meters.push_back(std::move(image));continue;
         }
         if(kind!=L"string"){++skipped;continue;}
-        Meter m;bool supported=true,usesTime=false;std::wstring text=Get(merged,L"text"),measure=Get(merged,L"measurename");if(text.empty())text=L"%1";
+        Meter m;bool supported=true,usesData=false;std::wstring text=Get(merged,L"text",L"%1");if(text.empty())continue;
         for(int n=1;n<=8;++n){const auto key=n==1?L"measurename":L"measurename"+std::to_wstring(n);const auto field=Lower(Get(merged,key.c_str()));
             if(field.empty())continue;const auto &source=table[field];std::wstring fill;
-            if(Lower(Get(source,L"measure"))!=L"time"||!TimeFormat(resolve(Get(source,L"format",L"%H:%M:%S")),&fill)){supported=false;break;}
-            usesTime=true;const auto token=L"%"+std::to_wstring(n);for(size_t at=0;(at=text.find(token,at))!=text.npos;at+=fill.size())text.replace(at,token.size(),fill);
+            const auto token=L"%"+std::to_wstring(n);
+            if(text.find(token)==text.npos&&Lower(text).find(L"["+field+L"]")==text.npos)continue;
+            if(section.name==L"meterdata"&&wordClocks.count(field))fill=L"{time.words.en}";
+            else if(!NativeValue(source,vars,&fill)){supported=false;break;}
+            usesData=true;for(size_t at=0;(at=text.find(token,at))!=text.npos;){
+                if(at+token.size()<text.size()&&iswdigit(text[at+token.size()])){at+=token.size();continue;}
+                text.replace(at,token.size(),fill);at+=fill.size();
+            }
             for(const auto &token2:{L"["+field+L"]",L"["+Get(merged,key.c_str())+L"]"})for(size_t at=0;(at=text.find(token2,at))!=text.npos;at+=fill.size())text.replace(at,token2.size(),fill);
         }
         for(size_t count=0;count<16&&supported;++count){
             const auto begin=text.find(L'[');if(begin==text.npos)break;
             const auto end=text.find(L']',begin);if(end==text.npos){supported=false;break;}
-            const auto key=Lower(text.substr(begin+1,end-begin-1));const auto found=table.find(key);std::wstring value;
-            if(found==table.end()||Lower(Get(found->second,L"measure"))!=L"time"||!TimeFormat(resolve(Get(found->second,L"format",L"%H:%M:%S")),&value)){supported=false;break;}
-            text.replace(begin,end-begin+1,value);usesTime=true;
+            auto key=Lower(text.substr(begin+1,end-begin-1));if(!key.empty()&&key.front()==L'&')key.erase(0,1);
+            const auto found=table.find(key);std::wstring value;
+            if(found==table.end()||!NativeValue(found->second,vars,&value)){supported=false;break;}
+            text.replace(begin,end-begin+1,value);usesData=true;
         }
-        if(!supported||text.find(L'%')!=text.npos||text.find(L'[')!=text.npos||text.find(L'#')!=text.npos||text.size()>skin::kMaxTemplate){++skipped;continue;}
-        if(!usesTime){if(merged.count(L"leftmouseupaction")||merged.count(L"leftmousedownaction")){++skipped;continue;}}
+        bool unresolved=false;for(size_t at=0;(at=text.find(L'%',at))!=text.npos;++at)if(at+1<text.size()&&iswdigit(text[at+1]))unresolved=true;
+        if(!supported||unresolved||text.find(L'[')!=text.npos||text.find(L'#')!=text.npos||text.size()>skin::kMaxTemplate){++skipped;continue;}
+        if(!usesData){if(merged.count(L"leftmouseupaction")||merged.count(L"leftmousedownaction")){++skipped;continue;}}
         m.text=text;m.font=Get(merged,L"fontface",L"Segoe UI");m.align=Lower(Get(merged,L"stringalign",L"left"));
+        if(text.find(L"{time.")!=text.npos)m.label=L"时间";
+        else if(usesData&&text.find(L"{battery.")==text.npos&&text.find(L"{media.")==text.npos)m.label=L"日期";
+        if(text==L"{time.words.en}"){m.text=L"{time.words.en.lead}";m.text2=L"{time.words.en.tail}";}
         double vertical=0;
         for(const auto &[suffix,fraction]:std::vector<std::pair<std::wstring,double>>{{L"center",.5},{L"bottom",1.}}){
             if(m.align.size()>suffix.size()&&m.align.compare(m.align.size()-suffix.size(),suffix.size(),suffix)==0){m.align.resize(m.align.size()-suffix.size());vertical=fraction;break;}
@@ -174,31 +302,38 @@ static bool Convert(const std::wstring &ini,const std::wstring &name,const std::
         double points=11;if(!Numeric(Get(merged,L"fontsize",L"11"),&points)||points<1||points>300||!Color(Get(merged,L"fontcolor"),&m.color)){++skipped;continue;}m.px=points*96/72;
         auto coordinate=[&](std::wstring value,double previous,double extent,double *result){bool relative=false,edge=false;if(!value.empty()&&(value.back()==L'r'||value.back()==L'R')){relative=true;edge=value.back()==L'R';value.pop_back();}double n=0;if(!Numeric(value.empty()?L"0":value,&n))return false;*result=n+(relative?previous+(edge?extent:0):0);return true;};
         if(!coordinate(Get(merged,L"x",L"0"),previousX,previousW,&m.x)||!coordinate(Get(merged,L"y",L"0"),previousY,previousH,&m.y)){++skipped;continue;}
-        SYSTEMTIME now{};GetLocalTime(&now);const auto sample=FillText(m.text,StandardFormat(L"en-US"),ClockStyle{},now);
+        SYSTEMTIME now{};GetLocalTime(&now);const auto snapshot=data::Sample(0);data::Context context;context.snapshot=&snapshot;
+        const auto sample=FillText(m.text,StandardFormat(L"en-US"),ClockStyle{},now,&context);
         HDC dc=CreateCompatibleDC(nullptr);HFONT font=CreateFontW(-(int)std::lround(m.px),0,0,0,m.weight==L"bold"?FW_BOLD:FW_NORMAL,m.style==L"italic",FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,DEFAULT_QUALITY,DEFAULT_PITCH,m.font.c_str());
-        auto old=SelectObject(dc,font);SIZE size{};GetTextExtentPoint32W(dc,sample.c_str(),(int)sample.size(),&size);SelectObject(dc,old);DeleteObject(font);DeleteDC(dc);
+        auto old=SelectObject(dc,font);SIZE size{};GetTextExtentPoint32W(dc,sample.c_str(),(int)sample.size(),&size);
+        if(!m.text2.empty()){const auto second=FillText(m.text2,StandardFormat(L"en-US"),ClockStyle{},now,&context);SIZE extent{};GetTextExtentPoint32W(dc,second.c_str(),(int)second.size(),&extent);size.cx=std::max(size.cx,extent.cx);size.cy+=extent.cy;}
+        SelectObject(dc,old);DeleteObject(font);DeleteDC(dc);
         m.width=std::max(1.,(double)size.cx);m.height=std::max(m.px,(double)size.cy);m.y-=m.height*vertical;previousX=m.x;previousY=m.y;previousW=m.width;previousH=m.height;
-        meters.push_back(m);clock=clock||usesTime;
+        meters.push_back(m);hasData=hasData||usesData;
     }
     while(meters.size()>skin::kMaxPanels){
         const auto decoration=std::find_if(meters.begin(),meters.end(),[](const Meter &m){return !m.pixels.empty();});
         if(decoration==meters.end())break;
         meters.erase(decoration);++skipped;
     }
-    if(!clock||meters.empty()||meters.size()>skin::kMaxPanels){*why=meters.size()>skin::kMaxPanels?L"limit":runtime?L"runtime":L"clock";return false;}
+    if(!hasData||meters.empty()||meters.size()>skin::kMaxPanels){*why=meters.size()>skin::kMaxPanels?L"limit":runtime?L"runtime":L"clock";return false;}
     double left=1e9,right=-1e9,top=1e9;for(const auto &m:meters){double x=m.x-(m.align==L"center"?m.width/2:m.align==L"right"?m.width:0);left=std::min(left,x);right=std::max(right,x+m.width);top=std::min(top,m.y);}
     Component converted;converted.name=Get(table[L"metadata"],L"name",name.c_str());converted.author=Get(table[L"metadata"],L"author");const auto license=Get(table[L"metadata"],L"license");if(!license.empty())converted.author+=(converted.author.empty()?L"":L" | ")+license;
     converted.name=converted.name.substr(0,skin::kMaxLabel);converted.author=converted.author.substr(0,128);converted.note=skipped?std::to_wstring(skipped):L"";
     xml::Element root{L"component",{{L"format",L"1"},{L"name",converted.name},{L"author",converted.author}}};
     for(const auto &m:meters){const double base=std::clamp(m.px/10.8,1.,50.);xml::Element panel{L"panel",{{L"anchor",L"top"},{L"align",m.align},{L"size",Format(L"%.4f",base)},{L"margin",L"7"},{L"offset-x",Format(L"%.4f",std::clamp((m.x-(left+right)/2)/19.2,-50.,50.))},{L"offset-y",Format(L"%.4f",std::clamp((m.y-top)/10.8,-50.,50.))}}};
+        if(!m.label.empty())panel.attributes.push_back({L"label",m.label});
         if(!m.pixels.empty()) {
             if(!m.color.empty())panel.attributes.push_back({L"opacity",m.color});
             xml::Element image{L"image",{{L"width",std::to_wstring(m.imageWidth)},{L"height",std::to_wstring(m.imageHeight)},
                 {L"display-width",Format(L"%.4f",m.width/108)},{L"display-height",Format(L"%.4f",m.height/108)},{L"pixels",m.pixels}}};
             panel.children.push_back(std::move(image));root.children.push_back(std::move(panel));continue;
         }
-        xml::Element text{L"text",{{L"value",m.text},{L"font",m.font},{L"color",m.color},{L"weight",m.weight},{L"style",m.style},{L"case",m.casing},{L"size",Format(L"%.4f",m.px/(base*10.8))}}};
-        xml::Element line{L"line"};line.children.push_back(std::move(text));panel.children.push_back(std::move(line));root.children.push_back(std::move(panel));
+        for(const auto &value:{m.text,m.text2})if(!value.empty()){
+            xml::Element text{L"text",{{L"value",value},{L"font",m.font},{L"color",m.color},{L"weight",m.weight},{L"style",m.style},{L"case",m.casing},{L"size",Format(L"%.4f",m.px/(base*10.8))}}};
+            xml::Element line{L"line"};line.children.push_back(std::move(text));panel.children.push_back(std::move(line));
+        }
+        root.children.push_back(std::move(panel));
     }
     skin::Skin parsed;
     while(!skin::Parse(xml::Write(root),&parsed,why)){
@@ -229,9 +364,9 @@ function Expand-SkinArchive([string]$File,[string]$Folder,[int]$Depth){
  try{foreach($entry in $zip.Entries){
   if((++$budget.entries) -gt 4096){throw 'Too many archive entries'}
   $ext=[IO.Path]::GetExtension($entry.FullName).ToLowerInvariant()
-  if($ext -notin '.ini','.inc','.png','.jpg','.jpeg','.bmp','.rmskin','.zip'){continue}
+  if($ext -notin '.ini','.inc','.lua','.png','.jpg','.jpeg','.bmp','.rmskin','.zip'){continue}
   $nested=$ext -in '.rmskin','.zip'
-  $limit=if($nested){33554432}elseif($ext -in '.ini','.inc'){524288}else{8388608}
+  $limit=if($nested){33554432}elseif($ext -in '.ini','.inc','.lua'){524288}else{8388608}
   if((++$budget.count) -gt 1024 -or $entry.Length -gt $limit){throw 'File limit exceeded'}
   $name=$entry.FullName.Replace('/','\')
   if($name.Contains(':')){throw 'Invalid archive path'}

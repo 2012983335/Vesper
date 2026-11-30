@@ -13,7 +13,9 @@ import zlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument('--exe', type=pathlib.Path, default=ROOT / 'build/custom/bin/animelogon_tests.exe')
-EXE = parser.parse_args().exe.resolve()
+parser.add_argument('--refract', type=pathlib.Path, help='Optional original Refract RMSKIN; never bundled with the tests')
+args = parser.parse_args()
+EXE = args.exe.resolve()
 (ROOT / '.tmp').mkdir(exist_ok=True)
 
 
@@ -102,6 +104,10 @@ with tempfile.TemporaryDirectory(prefix='rainmeter-e2e-', dir=ROOT / '.tmp') as 
     for name, contents in {
         'escape.zip': archive({'../escape.ini': clock}),
         'plugin.rmskin': archive({'Skins/Test/main.ini': plugin}),
+        'unknown-script.rmskin': archive({
+            'Skins/Test/main.ini': '[Data]\nMeasure=Script\nScriptFile=textclock.lua\n[MeterData]\nMeter=String\nMeasureName=Data\n',
+            'Skins/Test/textclock.lua': 'while true do end',
+        }),
         'corrupt.zip': b'not a zip archive',
         'too-many.zip': archive({f'ignored/{i}.txt': b'x' for i in range(4200)}),
         'huge-text.zip': archive({'Skins/Test/main.ini': 'x' * 600000}),
@@ -119,3 +125,29 @@ with tempfile.TemporaryDirectory(prefix='rainmeter-e2e-', dir=ROOT / '.tmp') as 
     assert result.returncode == 3, result.stdout + result.stderr
     assert time.monotonic() - started < 5
     print('Cancellation ended the archive child promptly')
+
+    if args.refract:
+        # Stage an ASCII path because the probe uses a UTF-8 command line entry point.
+        source = folder / 'refract.rmskin'
+        source.write_bytes(args.refract.read_bytes())
+        scratch = folder / 'refract-out'
+        result = subprocess.run([str(EXE), '--rainmeter-probe', str(source), str(scratch)], capture_output=True, timeout=10)
+        assert result.returncode == 0, result.stdout + result.stderr
+        clocks = []
+        words = []
+        for converted in scratch.glob('converted-*.xml'):
+            doc = ET.parse(converted)
+            texts = doc.findall('./panel/line/text')
+            if any('{time.words.en.lead}' in text.get('value', '') for text in texts):
+                assert len(doc.findall('./panel')) == 3
+                assert any('{time.words.en.tail}' in text.get('value', '') for text in texts)
+                words.append(converted)
+            if any('{time.hour}' in text.get('value', '') for text in texts):
+                assert any(text.get('color') == '#41BF86FF' for text in texts)
+                assert doc.find('./panel/image') is not None
+                assert '#UNRESOLVED#' not in converted.read_text(encoding='utf-8')
+                clocks.append(converted)
+        assert len(clocks) == 4, result.stdout
+        assert len(words) == 1, result.stdout
+        assert result.stdout.count(b' omitted=\r\n') >= 4, result.stdout
+        print('Original Refract: four digital clocks and the native Text Clock convert without omitted meters or empty hit areas')

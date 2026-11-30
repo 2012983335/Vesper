@@ -14,7 +14,6 @@ set(installer_libs mfuuid ole32 oleaut32 shell32 comctl32 d2d1 dwrite dwmapi)
 set(payload_programs overlay launcher app scene web webview2::loader uninstaller)
 # The documents, the same for every architecture: the name in the install directory, then the source.
 set(payload_documents
-    "LICENSE.txt"                    "${PROJECT_SOURCE_DIR}/LICENSE"
     "licenses/WebView2.txt"          "${PROJECT_SOURCE_DIR}/vendor/webview2/LICENSE"
     "licenses/WebView2-NOTICE.txt"   "${PROJECT_SOURCE_DIR}/vendor/webview2/NOTICE"
     "licenses/ThorVG.txt"            "${PROJECT_SOURCE_DIR}/vendor/thorvg/LICENSE"

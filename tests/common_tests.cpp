@@ -290,10 +290,14 @@ int main(int argc, char **argv) {
         const auto scratch=FromUtf8(argv[3]);paths::CreateDirectories(scratch);
         const auto began=GetTickCount64();
         const auto result=rainmeter::Read(FromUtf8(argv[2]),scratch,[&]{return argc==4||GetTickCount64()-began<(ULONGLONG)std::strtoul(argv[4],nullptr,10);});
+        size_t index=0;
         for(const auto &component:result.components){
-            const auto path=scratch+L"\\converted.xml";HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
-            if(file!=INVALID_HANDLE_VALUE){DWORD written=0;WriteFile(file,component.xml.data(),(DWORD)component.xml.size(),&written,nullptr);CloseHandle(file);}
-            std::printf("converted: %s\n",ToUtf8(component.name).c_str());
+            for(const auto &path:{scratch+L"\\converted.xml",scratch+L"\\converted-"+std::to_wstring(index)+L".xml"}){
+                HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+                if(file!=INVALID_HANDLE_VALUE){DWORD written=0;WriteFile(file,component.xml.data(),(DWORD)component.xml.size(),&written,nullptr);CloseHandle(file);}
+            }
+            ++index;
+            std::printf("converted: %s [%s] omitted=%s\n",ToUtf8(component.name).c_str(),ToUtf8(component.source).c_str(),ToUtf8(component.note).c_str());
         }
         if(result.components.empty())std::printf("rejected: %s\n",ToUtf8(result.error.empty()?(result.rejected.empty()?L"no clock":result.rejected.front()):result.error).c_str());
         return result.components.empty()?3:0;

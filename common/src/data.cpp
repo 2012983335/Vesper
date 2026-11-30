@@ -19,6 +19,9 @@ constexpr wchar_t kPlayGlyph = 0xF5B0, kPauseGlyph = 0xF8AE;
 const std::vector<Variable> kVariables = {
     {L"time", Kind::Text, Source::Clock, {}, L"时间"},
     {L"time.hour", Kind::Text, Source::Clock, {}, L"小时"},
+    {L"time.words.en", Kind::Text, Source::Clock, {}, L"英文文字时钟"},
+    {L"time.words.en.lead", Kind::Text, Source::Clock, {}, L"英文文字时钟"},
+    {L"time.words.en.tail", Kind::Text, Source::Clock, {}, L"英文文字时钟"},
     {L"time.minute", Kind::Text, Source::Clock, {}, L"分钟"},
     {L"time.second", Kind::Text, Source::Clock, {}, L"秒钟"},
     {L"month.number", Kind::Text, Source::Clock, {}, L"数字月份"},

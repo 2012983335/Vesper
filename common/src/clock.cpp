@@ -13,6 +13,17 @@ namespace {
 
 constexpr size_t kMaxPicture = 80;
 
+// Native equivalent of the supported English word-clock skin; no script runs at lock time.
+std::wstring EnglishClock(const SYSTEMTIME &time) {
+    const wchar_t *numbers[] = {L"",L"one",L"two",L"three",L"four",L"five",L"six",L"seven",L"eight",L"nine",L"ten",L"eleven",L"twelve",L"thirteen",L"fourteen",L"quarter",L"sixteen",L"seventeen",L"eighteen",L"nineteen",L"twenty",L"twenty-one",L"twenty-two",L"twenty-three",L"twenty-four",L"twenty-five",L"twenty-six",L"twenty-seven",L"twenty-eight",L"twenty-nine",L"half"};
+    const unsigned minute=time.wMinute%60;
+    const unsigned hour=(time.wHour+(minute>30?1:0))%12;
+    const std::wstring name=numbers[hour?hour:12];
+    if(!minute)return name+L" o'clock";
+    const unsigned amount=minute>30?60-minute:minute;
+    return std::wstring(numbers[amount])+(amount==15||amount==30?L"":L" minutes")+(minute>30?L" to ":L" past ")+name;
+}
+
 template <typename E, size_t N>
 bool ParseName(const std::wstring &text, const wchar_t *const (&names)[N], E *out) {
     for (size_t i = 0; i < N; ++i)
@@ -265,6 +276,12 @@ std::wstring FillText(const std::wstring &text, const RegionalFormat &format, co
             if (hours == ClockHours::Auto)
                 ForEachUnquoted(time, [&](size_t at) { if (time[at] == L'H') use24 = true; });
             out += Formatted(format.locale, t, use24 ? L"HH" : L"hh", false);
+        }
+        else if (name == L"time.words.en") out += EnglishClock(t);
+        else if (name == L"time.words.en.lead" || name == L"time.words.en.tail") {
+            const auto phrase=EnglishClock(t);
+            auto split=phrase.find(t.wMinute==0?L" o'clock":t.wMinute>30?L" to ":L" past ");
+            out += name==L"time.words.en.lead"?phrase.substr(0,split):phrase.substr(split+1);
         }
         else if (name == L"time.minute") out += Formatted(format.locale, t, L"mm", false);
         else if (name == L"time.second") out += Formatted(format.locale, t, L"ss", false);

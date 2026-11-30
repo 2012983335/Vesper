@@ -50,7 +50,7 @@ for (const [lang, table] of Object.entries(tables)) {
 // page. Keys built at run time are not seen here.
 const walk = (d, exts, out = []) => {
   for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-    if (['node_modules', 'build', 'tests'].includes(e.name) || e.name.startsWith('.')) continue;
+    if (['node_modules', 'build', 'tests', 'publish'].includes(e.name) || e.name.startsWith('.')) continue;
     const p = path.join(d, e.name);
     if (e.isDirectory()) walk(p, exts, out);
     else if (exts.some(x => e.name.endsWith(x))) out.push(p);

@@ -767,7 +767,6 @@
   "setup.failed.log": "安装日志：{path}",
   "setup.failed.title": "安装未完成",
   "setup.language": "语言",
-  "setup.license": "MPL 2.0 许可证",
   "setup.location.desktop": "创建桌面快捷方式",
   "setup.location.outside": "必须是 {root} 中的文件夹",
   "setup.location.pick": "选择安装位置",
@@ -1185,7 +1184,7 @@
   "rainmeter.reading": "正在读取 Rainmeter 组件…",
   "rainmeter.failed": "无法转换此组件：{why}",
   "rainmeter.choose": "选择要转换的组件",
-  "rainmeter.scope": "提取套件中的兼容时钟、日期、文字及静态装饰图片，转换后可在编辑器中调整。脚本、插件、频谱及点击动作不会运行；字体需已安装。",
+  "rainmeter.scope": "将兼容的时钟、日期、电量、媒体文字和静态装饰转换为原生组件。脚本、频谱及点击动作不会运行；字体需已安装。",
   "rainmeter.convert": "导入原生组件",
   "rainmeter.partial": "可部分转换，略过 {count} 个不支持的显示元素。",
   "rainmeter.skipped": "另有 {count} 个配置未能转换，可展开查看原因。",
@@ -1197,8 +1196,10 @@
   "label.两位年份": "两位年份",
   "rainmeter.complete": "支持转换为原生组件",
   "rainmeter.details": "查看未转换的配置",
-  "rainmeter.reason.runtime": "依赖 Rainmeter 脚本或插件，未找到可独立转换的时钟／日期。",
+  "rainmeter.reason.runtime": "依赖脚本或不支持的数据源，未找到可转换的动态文字。",
   "rainmeter.reason.include": "配置引用的文件缺失、路径越界，或文本格式无法读取。",
   "rainmeter.reason.limit": "组件布局或图片超出原生组件限制。",
-  "rainmeter.reason.clock": "未找到支持的时钟／日期文字。"
+  "rainmeter.reason.clock": "未找到支持的动态文字（时钟、日期、电量或媒体）。",
+  "label.装饰": "装饰",
+  "label.英文文字时钟": "英文文字时钟"
 }

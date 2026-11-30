@@ -767,7 +767,6 @@
   "setup.failed.log": "Installation log: {path}",
   "setup.failed.title": "Installation didn't finish",
   "setup.language": "Language",
-  "setup.license": "MPL 2.0 License",
   "setup.location.desktop": "Create a desktop shortcut",
   "setup.location.outside": "Choose a folder inside {root}.",
   "setup.location.pick": "Choose the install location",
@@ -1185,7 +1184,7 @@
   "rainmeter.reading": "Reading Rainmeter components…",
   "rainmeter.failed": "Could not convert this component: {why}",
   "rainmeter.choose": "Choose a component to convert",
-  "rainmeter.scope": "Convert compatible clocks, dates, text and static decorative images into native widgets, then adjust them in the editor. Scripts, plugins, visualizers and click actions are not run. Fonts must be installed.",
+  "rainmeter.scope": "Convert compatible clocks, dates, battery/media text and static decorations into native widgets. Scripts, visualizers and click actions are not run. Fonts must be installed.",
   "rainmeter.convert": "Import native component",
   "rainmeter.partial": "Partial conversion; {count} unsupported display elements omitted.",
   "rainmeter.skipped": "{count} other configurations could not be converted. Expand for details.",
@@ -1197,8 +1196,10 @@
   "label.两位年份": "Two-digit year",
   "rainmeter.complete": "Can convert to a native widget",
   "rainmeter.details": "View unconverted configurations",
-  "rainmeter.reason.runtime": "Requires Rainmeter scripts or plugins; no independently convertible clock/date found.",
+  "rainmeter.reason.runtime": "Requires scripts or unsupported data sources; no convertible dynamic text found.",
   "rainmeter.reason.include": "A referenced file is missing, outside the package, or unreadable.",
   "rainmeter.reason.limit": "Layout or image exceeds the native widget limits.",
-  "rainmeter.reason.clock": "No supported clock/date text found."
+  "rainmeter.reason.clock": "No supported dynamic text (clock, date, battery or media) found.",
+  "label.装饰": "Decoration",
+  "label.英文文字时钟": "English word clock"
 }

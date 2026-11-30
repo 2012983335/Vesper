@@ -51,7 +51,7 @@ using i18n::Tr;
 
 // What is installed is listed once, in installer/CMakeLists.txt (payload.h): the programs --
 // WebView2Loader.dll is the settings app's, which finds the Edge WebView2 runtime its page runs in --
-// and the licences of Vesper and of the code it carries, beside them. Only install.exe as built
+// and the third-party licences of the code it carries, beside them. Only install.exe as built
 // carries the licences; a build run from its own folder installs the programs beside it, without.
 
 DWORD SceneReadAccess(const std::wstring &path, bool directory) {
@@ -71,7 +71,7 @@ DWORD SceneReadAccess(const std::wstring &path, bool directory) {
 
 // Installed by earlier versions and no longer: config.exe was the settings app before
 // vesper.exe. Deleted by install and by uninstall.
-const wchar_t *const kRetired[] = {L"config.exe"};
+const wchar_t *const kRetired[] = {L"config.exe", L"LICENSE.txt"};
 
 constexpr const wchar_t *kDisplayName = L"Vesper";
 constexpr const wchar_t *kUninstallKey =

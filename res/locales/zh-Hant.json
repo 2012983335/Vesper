@@ -767,7 +767,6 @@
   "setup.failed.log": "安裝記錄：{path}",
   "setup.failed.title": "安裝未完成",
   "setup.language": "語言",
-  "setup.license": "MPL 2.0 授權",
   "setup.location.desktop": "建立桌面捷徑",
   "setup.location.outside": "必須是 {root} 中的資料夾。",
   "setup.location.pick": "選擇安裝位置",
@@ -1185,7 +1184,7 @@
   "rainmeter.reading": "Reading Rainmeter components…",
   "rainmeter.failed": "Could not convert this component: {why}",
   "rainmeter.choose": "Choose a component to convert",
-  "rainmeter.scope": "提取套件中的相容時鐘、日期、文字及靜態裝飾圖片，轉換後可在編輯器中調整。腳本、外掛、頻譜及點擊動作不會執行；字型需已安裝。",
+  "rainmeter.scope": "將相容的時鐘、日期、電量、媒體文字與靜態裝飾轉換為原生元件。腳本、頻譜及點擊動作不會執行；字型需已安裝。",
   "rainmeter.convert": "Import native component",
   "rainmeter.partial": "可部分轉換，略過 {count} 個不支援的顯示元素。",
   "rainmeter.skipped": "另有 {count} 個設定無法轉換，可展開查看原因。",
@@ -1197,8 +1196,10 @@
   "label.两位年份": "Two-digit year",
   "rainmeter.complete": "支援轉換為原生元件",
   "rainmeter.details": "查看未轉換的設定",
-  "rainmeter.reason.runtime": "依賴 Rainmeter 腳本或外掛，找不到可獨立轉換的時鐘／日期。",
+  "rainmeter.reason.runtime": "依賴腳本或不支援的資料來源，找不到可轉換的動態文字。",
   "rainmeter.reason.include": "引用檔案遺失、路徑越界，或文字格式無法讀取。",
   "rainmeter.reason.limit": "元件版面或圖片超出原生元件限制。",
-  "rainmeter.reason.clock": "找不到支援的時鐘／日期文字。"
+  "rainmeter.reason.clock": "找不到支援的動態文字（時鐘、日期、電量或媒體）。",
+  "label.装饰": "裝飾",
+  "label.英文文字时钟": "英文文字時鐘"
 }
