@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstring>
+#include <cstdlib>
 
 #include "animelogon/i18n.h"
 #include "animelogon/log.h"
@@ -285,9 +286,10 @@ TEST(StringsFallBackToSimplifiedChineseAndFillTheirPlaces) {
 }
 
 int main(int argc, char **argv) {
-    if(argc==4 && !std::strcmp(argv[1],"--rainmeter-probe")){
+    if((argc==4||argc==5) && !std::strcmp(argv[1],"--rainmeter-probe")){
         const auto scratch=FromUtf8(argv[3]);paths::CreateDirectories(scratch);
-        const auto result=rainmeter::Read(FromUtf8(argv[2]),scratch);
+        const auto began=GetTickCount64();
+        const auto result=rainmeter::Read(FromUtf8(argv[2]),scratch,[&]{return argc==4||GetTickCount64()-began<(ULONGLONG)std::strtoul(argv[4],nullptr,10);});
         for(const auto &component:result.components){
             const auto path=scratch+L"\\converted.xml";HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
             if(file!=INVALID_HANDLE_VALUE){DWORD written=0;WriteFile(file,component.xml.data(),(DWORD)component.xml.size(),&written,nullptr);CloseHandle(file);}

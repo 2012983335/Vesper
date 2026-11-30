@@ -1,5 +1,24 @@
 # 更新说明 / Changelog
 
+## 1.0.5 — 2026-11-30
+
+- 修复雨滴组件扫描及图片转换占用界面线程的问题，导入过程改为后台执行。
+- 取消和关闭窗口时先停止扫描，再清理临时目录；取消组件选择不会中断其他类型的导入。
+- 套件中的静态装饰超出组件容量时，优先保留可转换的时钟文字，并标明部分转换。
+- 限制装饰图层的显示尺寸，避免极端缩放创建过大的图形图层；保留较长的作者及许可署名。
+- 增加损坏压缩包、文件数量、展开大小、过深嵌套、取消导入及原生图片渲染的回归检查。
+
+Rainmeter scans and image conversion now run off the UI thread. Cancellation waits for scanning to stop before cleanup, and oversized decorations can be omitted while preserving compatible clock text.
+
+## 1.0.4 — 2026-11-30
+
+- 致美化／Rainmeter 导入支持 ZIP 中嵌套的 RMSKIN、ZIP，自动读取套件中的独立配置和资源引用。
+- 组件选择中展示可转换、部分转换及无法转换的项目，并提供未转换原因；全部不兼容时也能查看结果。
+- 时钟、日期组件可保留兼容的静态 PNG、JPEG、BMP 装饰，包含透明度和图像着色。图片在导入时转换为受限的固定像素数据，随原生组件保存及导出。
+- 保留原有脚本、插件和频谱限制；字体仍需已安装，复杂绘图、图片变换和超出大小限制的图片会略过或提示不支持。
+
+Rainmeter imports now scan nested skin packages, show per-configuration compatibility results, and preserve supported static decorations as native pixel layers. Scripts and plugins are not executed.
+
 ## 1.0.3 — 2026-11-30
 
 - 场景捕获结束时先停止并释放捕获会话，再关闭对应的 Wallpaper Engine 窗口，避免捕获与窗口销毁交叉进行。

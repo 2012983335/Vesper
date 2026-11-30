@@ -229,19 +229,25 @@ function WallpaperDialog({ d }: { d: Extract<DialogState, { kind: 'wallpaper' }>
 }
 
 function RainmeterDialog({d}: {d: Extract<DialogState,{kind:'rainmeter'}>}) {
-  const [selected,setSelected] = useState(d.skins[0]?.index ?? 0);
+  const [selected,setSelected] = useState(d.skins[0]?.index ?? -1);
   useEffect(() => () => send('cancelRainmeter'), []);
   return <Frame d={d} title={tr('rainmeter.choose')} wide actions={<>
     <Button onClick={() => closeDialog(d.id)}>{tr('button.cancel')}</Button>
-    <Button variant="primary" shield onClick={() => {send('finishRainmeter',{index:selected});closeDialog(d.id);}}>{tr('rainmeter.convert')}</Button>
+    <Button variant="primary" shield disabled={selected<0} onClick={() => {send('finishRainmeter',{index:selected});closeDialog(d.id);}}>{tr('rainmeter.convert')}</Button>
   </>}>
     <div className="dlg-stack"><p>{tr('rainmeter.scope')}</p>
       <div className="choices">{d.skins.map(skin=><button type="button" key={skin.index} className={cx('choice',selected===skin.index&&'selected')} aria-pressed={selected===skin.index} onClick={()=>setSelected(skin.index)}>
         <strong>{skin.name}</strong><span className="t-cap3 ellipsis" title={skin.source}>{skin.source}</span>
         {!!skin.author&&<span className="t-cap3">{skin.author}</span>}
-        {skin.partial&&<span className="t-cap3">{tr('rainmeter.partial')}</span>}
+        <span className="t-cap3">{skin.partial?tr('rainmeter.partial',{count:skin.omitted??''}):tr('rainmeter.complete')}</span>
       </button>)}</div>
       {d.skipped>0&&<p className="t-cap3">{tr('rainmeter.skipped',{count:String(d.skipped)})}</p>}
+      {d.rejected.length>0&&<details><summary>{tr('rainmeter.details')}</summary><div className="dlg-stack">
+        {d.rejected.map(item=><div key={item.source}><strong>{item.source}</strong><p className="t-cap3">{
+          item.reason==='runtime'?tr('rainmeter.reason.runtime'):item.reason==='include'?tr('rainmeter.reason.include'):
+          item.reason==='limit'?tr('rainmeter.reason.limit'):tr('rainmeter.reason.clock')}</p></div>)}
+      </div></details>}
+      {!d.skins.length&&!d.rejected.length&&<p>{tr('rainmeter.reason.clock')}</p>}
     </div>
   </Frame>;
 }

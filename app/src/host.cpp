@@ -16,6 +16,7 @@
 #include <set>
 #include <cmath>
 #include <utility>
+#include <exception>
 
 #include "animelogon/bitmap.h"
 #include "animelogon/scenehost.h"
@@ -59,6 +60,7 @@ constexpr wchar_t kOrigin[] = L"https://vesper.invalid/";
 constexpr wchar_t kWallpaperHost[] = L"wallpapers.vesper.invalid";
 constexpr UINT kImportProgress = WM_APP + 10;
 constexpr UINT kWallpaperConfigDone = WM_APP + 40;
+constexpr UINT kRainmeterDone = WM_APP + 41;
 constexpr UINT kImportDone = WM_APP + 11;
 constexpr UINT kPageMessage = WM_APP + 12;
 constexpr UINT kWorkshopFound = WM_APP + 13;
@@ -374,7 +376,6 @@ void Host::DisplaysChanged() {
 Host::Host() : library_(DiskStores()), pictures_(library_) { monitors_ = Displays(); }
 
 Host::~Host() {
-    ClearRainmeter();
     if(wallpaperConfigProcess_)TerminateProcess(wallpaperConfigProcess_,1);
     if (worker_.joinable()) {
         // Closed during an import: the worker stops, and what it staged goes with it.
@@ -382,6 +383,7 @@ Host::~Host() {
         worker_.join();
         for (const ImportJob &j : importJobs_) secure::RemoveTree(j.dir);
     }
+    ClearRainmeter();
     if(wallpaperConfigProcess_){CloseHandle(wallpaperConfigProcess_);wallpaperConfigProcess_=nullptr;}
     if(!wallpaperConfigDir_.empty())secure::RemoveTree(wallpaperConfigDir_);
     if (exporter_.joinable()) {
@@ -567,6 +569,9 @@ LRESULT Host::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case kReread:
         Reread();
+        return 0;
+    case kRainmeterDone:
+        FinishRainmeter();
         return 0;
     case kWorkshopFound:
         FoundWorkshop();
@@ -1368,7 +1373,7 @@ void Host::OnMessage(const json::Value &m) {
     }
     const std::wstring op = m[L"op"].Str();
     if(op==L"importRainmeter"){ImportRainmeter();return;}
-    if(op==L"cancelRainmeter"){ClearRainmeter();return;}
+    if(op==L"cancelRainmeter"){if(rainmeterReading_)cancel_=true;else if(!importing_)ClearRainmeter();return;}
     if(op==L"finishRainmeter"){
         const double index=m[L"index"].Num(-1);if(!std::isfinite(index)||index<0||index>=rainmeterSkins_.size()||std::floor(index)!=index)return;
         const auto path=rainmeterDir_+L"\\converted.xml";
@@ -1944,23 +1949,30 @@ void Host::ImportRainmeter() {
     ClearRainmeter();rainmeterDir_=staging::NewImportDir();
     if(rainmeterDir_.empty()){Problem(i18n::Tr("maintenance.failed"));return;}
     importing_=true;cancel_=false;Busy(i18n::Tr("rainmeter.reading"),-1);
-    auto result=rainmeter::Read(path,rainmeterDir_,[this]{
-        MSG message{};
-        while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
-            if(message.message==WM_QUIT){PostQuitMessage((int)message.wParam);return false;}
-            TranslateMessage(&message);DispatchMessageW(&message);
+    rainmeterReading_=true;
+    rainmeterResult_={};
+    worker_=std::thread([this,path,dir=rainmeterDir_]{
+        try {
+            rainmeterResult_=rainmeter::Read(path,dir,[this]{return !cancel_.load();});
+        } catch(const std::exception &) {
+            rainmeterResult_.error=L"Unable to read this skin package.";
         }
-        return !cancel_&&IsWindow(hwnd_);
+        PostMessageW(hwnd_,kRainmeterDone,0,0);
     });
+}
+
+void Host::FinishRainmeter() {
+    if(worker_.joinable())worker_.join();
+    rainmeterReading_=false;
     importing_=false;Busy(L"",0);
+    auto result=std::move(rainmeterResult_);
     if(cancel_||!IsWindow(hwnd_)){ClearRainmeter();return;}
-    if(result.components.empty()){
-        const auto why=!result.error.empty()?result.error:result.rejected.empty()?L"No compatible clock/date text":result.rejected.front();
-        ClearRainmeter();Problem(i18n::Tr("rainmeter.failed",{{L"why",why}}));return;
-    }
+    if(!result.error.empty()){const auto why=result.error;ClearRainmeter();Problem(i18n::Tr("rainmeter.failed",{{L"why",why}}));return;}
     rainmeterSkins_=std::move(result.components);
     json::Writer w;w.BeginObject().Member(L"type",L"rainmeter").Member(L"skipped",(int)result.rejected.size()).Key(L"skins").BeginArray();
-    for(size_t i=0;i<rainmeterSkins_.size();++i){const auto &skin=rainmeterSkins_[i];w.BeginObject().Member(L"index",(int)i).Member(L"name",skin.name).Member(L"author",skin.author).Member(L"source",skin.source).Member(L"partial",!skin.note.empty()).EndObject();}
+    for(size_t i=0;i<rainmeterSkins_.size();++i){const auto &skin=rainmeterSkins_[i];w.BeginObject().Member(L"index",(int)i).Member(L"name",skin.name).Member(L"author",skin.author).Member(L"source",skin.source).Member(L"partial",!skin.note.empty()).Member(L"omitted",skin.note).EndObject();}
+    w.EndArray().Key(L"rejected").BeginArray();
+    for(const auto &item:result.rejected){const auto split=item.rfind(L'|');w.BeginObject().Member(L"source",item.substr(0,split)).Member(L"reason",split==item.npos?L"clock":item.substr(split+1)).EndObject();}
     w.EndArray().EndObject();Send(w);
 }
 

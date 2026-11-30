@@ -205,6 +205,9 @@ struct Shadow {
 };
 
 struct Panel {
+    unsigned imageWidth = 0, imageHeight = 0;
+    float imageDisplayWidth = 1.0f, imageDisplayHeight = 1.0f; // em
+    std::vector<uint8_t> imagePixels; // validated premultiplied BGRA
     int anchor = 1;        // 0..8, row by row from the top left
     float size = 10.0f;    // 1 em, in percent of the display's height
     float margin = 7.0f;   // percent of the display's shorter side

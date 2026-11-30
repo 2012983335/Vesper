@@ -236,13 +236,13 @@ export interface ScreenRect {
   components: boolean;
 }
 
-export interface RainmeterSkin { index: number; name: string; author: string; source: string; partial: boolean; }
+export interface RainmeterSkin { index: number; name: string; author: string; source: string; partial: boolean; omitted?: string; }
 export type FromNative =
   | ({ type: 'environment' } & Environment)
   | { type: 'state'; clock: string; library: Library; open: OpenTheme | null }
   | { type: 'preview'; rev: number; seq: number; width: number; height: number; layer: boolean; bounds: Bound[]; screens: ScreenRect[] }
   | { type: 'toast'; text: string }
-  | { type: 'rainmeter'; skins: RainmeterSkin[]; skipped: number }
+  | { type: 'rainmeter'; skins: RainmeterSkin[]; skipped: number; rejected: {source:string;reason:string}[] }
   | { type: 'sceneSharedFrame'; token: string; available: boolean; ready: boolean }
   | { type: 'previewVisibility'; visible: boolean }
   | { type: 'problem'; text: string }

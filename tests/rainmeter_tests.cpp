@@ -5,6 +5,7 @@
 #include "animelogon/settings.h"
 #include "animelogon/secure.h"
 #include "animelogon/text.h"
+#include "animelogon/skinimage.h"
 #include <windows.h>
 using namespace animelogon;
 namespace {
@@ -68,4 +69,35 @@ TEST(ImportedClockTokensRespectTheGlobalHourAndDateSettings){
     CHECK(FillText(L"{day.padded}.{month.number}.{year.short}",format,style,now)==L"09.11.26");
     style.hours=ClockHours::H12;CHECK(FillText(L"{time.hour}:{time.minute}",format,style,now)==L"09:04");
     style.date=ClockDate::None;CHECK(FillText(L"{month.number}{day.padded}{year.short}",format,style,now).empty());
+}
+TEST(ComponentDecorationPixelsAreBoundedAndSurviveNativeRoundTrip){
+    const std::vector<uint8_t> pixels{0,0,128,128,0,0,128,128,0,0,128,128,0,0,128,128};
+    const auto encoded=skinimage::Encode(pixels);std::vector<uint8_t> decoded;
+    CHECK(skinimage::Decode(encoded,2,2,&decoded)&&decoded==pixels);
+    CHECK(!skinimage::Decode(L"000000000000",2,2,&decoded));
+    CHECK(!skinimage::Decode(L"FFFF00000000",2,2,&decoded));
+    CHECK(!skinimage::Decode(L"0004FFFFFF00",2,2,&decoded));
+    CHECK(!skinimage::Decode(encoded,513,2,&decoded));
+    const std::string xml="<component format=\"1\" name=\"Decoration\"><panel><image width=\"2\" height=\"2\" display-width=\"2\" display-height=\"1\" pixels=\""+ToUtf8(encoded)+"\"/></panel></component>";
+    skin::Skin skin;std::wstring why;CHECK(skin::Parse(xml,&skin,&why));
+    const auto resolved=skin::Resolve(skin,{});
+    CHECK(resolved.panels.size()==1&&resolved.panels[0].imagePixels==pixels&&resolved.panels[0].imageDisplayWidth==2);
+    CHECK(skin::Parse(skin::Normalize(skin),&skin,&why));
+    CHECK(!skin::Parse("<component><panel><image width=\"2\" height=\"2\" display-width=\"1\" display-height=\"1\" pixels=\"0005FFFFFFFF\"/></panel></component>",&skin,&why));
+}
+TEST(RainmeterDirectClockReferencesAndHexColorsAreConverted){
+    rainmeter::Component component;std::wstring why;
+    CHECK(rainmeter::ConvertText(L"[Hour]\nMeasure=Time\nFormat=%H\n[Minute]\nMeasure=Time\nFormat=%M\n[Clock]\nMeter=String\nText=[Hour]:[Minute]\nStringAlign=CenterCenter\nFontColor=FFCC00\n",L"Direct clock",&component,&why));
+    CHECK(component.xml.find("{time.hour}:{time.minute}")!=std::string::npos);
+    CHECK(component.xml.find("#FFCC00")!=std::string::npos);
+}
+TEST(RainmeterAuthorAndLicenseMetadataSurviveLongerCredits){
+    rainmeter::Component component;std::wstring why;
+    const auto input=std::wstring(L"[Metadata]\nAuthor=Example artist\nLicense=Creative Commons Attribution ShareAlike 4.0\n")+sample;
+    CHECK(rainmeter::ConvertText(input,L"Credits",&component,&why));
+    // Later Metadata sections override earlier values, as in Rainmeter includes.
+    CHECK(component.author==L"Example author | MIT");
+    CHECK(rainmeter::ConvertText(L"[Metadata]\nAuthor=Example artist\nLicense=Creative Commons Attribution ShareAlike 4.0\n[T]\nMeasure=Time\nFormat=%H:%M\n[M]\nMeter=String\nMeasureName=T\n",L"Credits",&component,&why));
+    CHECK(component.author==L"Example artist | Creative Commons Attribution ShareAlike 4.0");
+    CHECK(component.xml.find("ShareAlike 4.0")!=std::string::npos);
 }

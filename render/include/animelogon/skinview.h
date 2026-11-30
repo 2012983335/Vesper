@@ -91,6 +91,7 @@ public:
 private:
     // A panel laid out for one display.
     struct Built {
+        D2D1_SIZE_F imageSize{};
         std::vector<Bound> bounds;
         Microsoft::WRL::ComPtr<ID2D1Bitmap1> text;
         D2D1_POINT_2F at{};

@@ -252,6 +252,29 @@ TEST(AppPicturesLayerIsTheComponentsAlone) {
     CHECK(png.size() > 8 && png[0] == 0x89 && png[1] == 'P' && png[2] == 'N' && png[3] == 'G');
     if (SUCCEEDED(co)) CoUninitialize();
 }
+TEST(NativeDecorationImagesRenderWithTheirBoundsAndTransparency) {
+    const HRESULT co=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    SkinPreview preview;Picture background,out;
+    background.width=640;background.height=360;background.bgra.assign(640*360*4,0);
+    skin::Panel panel;panel.imageWidth=2;panel.imageHeight=2;
+    panel.imagePixels={0,0,128,128,0,0,128,128,0,0,128,128,0,0,128,128};
+    panel.imageDisplayWidth=2;panel.imageDisplayHeight=1;panel.enter=skin::Enter::None;
+    skin::Resolved resolved;resolved.panels.push_back(panel);
+    SYSTEMTIME now{};now.wYear=2026;now.wMonth=11;now.wDay=30;
+    std::vector<SkinView::Bound> bounds;
+    CHECK(preview.Render(background,resolved,ClockStyle{},StandardFormat(L"en-US"),now,&out,&bounds));
+    CHECK(!bounds.empty());
+    if(!bounds.empty())CHECK(std::fabs(bounds[0].rect.right-bounds[0].rect.left-72)<1);
+    size_t colored=0;for(size_t i=0;i+3<out.bgra.size();i+=4)if(out.bgra[i+2]>50&&out.bgra[i]<10)++colored;
+    CHECK(colored>1000);
+    resolved.panels[0].size=50;
+    resolved.panels[0].imageDisplayWidth=100;resolved.panels[0].imageDisplayHeight=100;
+    bounds.clear();
+    CHECK(preview.Render(background,resolved,ClockStyle{},StandardFormat(L"en-US"),now,&out,&bounds));
+    CHECK(!bounds.empty());
+    if(!bounds.empty())CHECK(bounds[0].rect.right-bounds[0].rect.left<=640&&bounds[0].rect.bottom-bounds[0].rect.top<=360);
+    if(SUCCEEDED(co))CoUninitialize();
+}
 
 // A panel says which of its points is held at its anchor. A centred 12-hour clock is held by the
 // middle of its figures, with the AM/PM marker hanging to their right, and by the baseline of

@@ -119,8 +119,11 @@ private:
     void ImportWorkshop(const json::Value &ids, bool wallpaper);
     void ImportComponent(bool add, const std::wstring &source = L"");
     void ImportRainmeter();
+    void FinishRainmeter();
     void ClearRainmeter();
     std::wstring rainmeterDir_;
+    rainmeter::Scan rainmeterResult_;
+    bool rainmeterReading_ = false;
     std::vector<rainmeter::Component> rainmeterSkins_;
     void NewTheme(const std::wstring &name, const std::wstring &wallpaper);
     void CopyTheme(const std::wstring &id, const std::wstring &name);

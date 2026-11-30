@@ -1,4 +1,5 @@
 #include "animelogon/skin.h"
+#include "animelogon/skinimage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -292,7 +293,7 @@ public:
                     return Fail(root, newer ? L"format " + value + L" needs a newer Vesper" : L"unsupported format " + value);
                 }
             } else if (name == L"name" || name == L"author") {
-                if (!IsLabel(value) && !(name == L"author" && value.empty()))
+                if (!IsLabel(value,name == L"author" ? 128 : kMaxLabel) && !(name == L"author" && value.empty()))
                     return Fail(root, L"a bad " + name);
                 (name == L"name" ? skin_->name : skin_->author) = value;
             } else {
@@ -405,7 +406,7 @@ private:
 
     bool Panel(const xml::Element &panel) {
         if (!Attributes(panel, kPanel)) return false;
-        size_t lines = 0, shadows = 0, backdrops = 0;
+        size_t lines = 0, shadows = 0, backdrops = 0, images = 0;
         for (const xml::Element &e : panel.children) {
             if (e.name == L"line") {
                 if (++lines > kMaxLines) return Fail(e, L"too many lines");
@@ -422,6 +423,14 @@ private:
                     if (spectrum ? !Attributes(t, kSpectrum) : t.name == L"text" ? !Attributes(t, kText) : !Attributes(t, kBar))
                         return false;
                 }
+            } else if(e.name==L"image") {
+                if(++images>1||!e.children.empty()||e.attributes.size()!=5)return Fail(e,L"invalid pixel image");
+                double width=0,height=0,displayWidth=0,displayHeight=0;
+                auto number=[&](const wchar_t *key,double *value){const auto field=e.Find(key);return field&&ParseNumber(*field,value);};
+                const auto pixels=e.Find(L"pixels");std::vector<uint8_t> decoded;
+                if(!number(L"width",&width)||!number(L"height",&height)||width<1||height<1||width>512||height>512||width!=std::floor(width)||height!=std::floor(height)||
+                   !number(L"display-width",&displayWidth)||!number(L"display-height",&displayHeight)||displayWidth<=0||displayHeight<=0||displayWidth>100||displayHeight>100||
+                   !pixels||!skinimage::Decode(*pixels,(unsigned)width,(unsigned)height,&decoded))return Fail(e,L"invalid pixel image");
             } else if (e.name == L"shadow" || e.name == L"backdrop") {
                 if (!e.children.empty()) return Fail(e, L"<" + e.name + L"> holds nothing");
                 if (e.name == L"shadow" ? ++shadows > kMaxShadows : ++backdrops > 1)
@@ -431,7 +440,7 @@ private:
                 return Fail(e, L"unknown element <" + e.name + L">");
             }
         }
-        if (!lines) return Fail(panel, L"a panel needs a <line>");
+        if ((!lines&&!images)||(lines&&images)||(images&&(shadows||backdrops))) return Fail(panel, L"a panel needs lines or one pixel image");
         return true;
     }
 
@@ -955,7 +964,8 @@ std::vector<std::wstring> AdjustmentsOf(const Skin &skin, const std::wstring &se
 
 bool Parse(std::string_view utf8, Skin *skin, std::wstring *error) {
     Skin parsed;
-    if (!xml::Parse(utf8, &parsed.document, error)) return false;
+    xml::Limits limits;limits.value=skinimage::kMaxEncoded;
+    if (!xml::Parse(utf8, &parsed.document, error,limits)) return false;
     Checker checker(&parsed);
     if (!checker.Run()) {
         if (error) *error = checker.error();
@@ -1068,6 +1078,13 @@ Resolved Resolve(const Skin &skin, const Values &values) {
                 panel.backdropRadius = c.Number(L"radius", panel.backdropRadius);
                 panel.backdropPaddingX = c.Number(L"padding-x", panel.backdropPaddingX);
                 panel.backdropPaddingY = c.Number(L"padding-y", panel.backdropPaddingY);
+            } else if(e.name==L"image") {
+                double width=0,height=0,displayWidth=0,displayHeight=0;
+                ParseNumber(*e.Find(L"width"),&width);ParseNumber(*e.Find(L"height"),&height);
+                ParseNumber(*e.Find(L"display-width"),&displayWidth);ParseNumber(*e.Find(L"display-height"),&displayHeight);
+                panel.imageWidth=(unsigned)width;panel.imageHeight=(unsigned)height;
+                panel.imageDisplayWidth=(float)displayWidth;panel.imageDisplayHeight=(float)displayHeight;
+                skinimage::Decode(*e.Find(L"pixels"),panel.imageWidth,panel.imageHeight,&panel.imagePixels);
             }
         }
         out.panels.push_back(std::move(panel));

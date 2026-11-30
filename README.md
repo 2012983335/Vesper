@@ -18,7 +18,7 @@ Updates install over the existing version and preserve its settings and theme li
 
 ## Features
 
-Current version: **1.0.3**. See [release notes](CHANGELOG.md).
+Current version: **1.0.5**. See [release notes](CHANGELOG.md).
 
 - Images and videos as lock-screen wallpapers; a built-in star-trail image theme.
 - Live web/Live2D rendering and Wallpaper Engine scene import.
@@ -39,7 +39,7 @@ After unlocking, Vesper releases its lock-screen renderer and media agent. Minim
 
 ## Zhutix / Rainmeter components
 
-Use Edit → Add component to browse Zhutix and import INI, RMSKIN or ZIP skins. Extract RAR/7z files first. Compatible Time measures and String meters become editable native clock/date/text widgets and require no Rainmeter runtime. Common variables and includes within the skin directory are supported. Author/license metadata is retained when present. Images, shape meters, scripts, plugins, actions and fonts are not imported. Unsupported parts are skipped; skins without compatible clock/date content are rejected. Layout may need adjustment, and the original author's license still applies.
+Use Edit → Add component to browse Zhutix and import INI, RMSKIN or ZIP skins, including nested skin archives. Extract RAR/7z files first. Compatible Time measures, String meters and static PNG/JPEG/BMP decorations become editable native widgets without a Rainmeter runtime. Common variables and includes within the skin directory are supported. Conversion results list compatible and partially converted configurations, with reasons for unsupported ones. Scripts, plugins, shape meters and click actions are not executed or converted. Fonts must be installed locally. Large or complex decorations may be omitted while clock text is preserved. Layout may need adjustment, and the original author's license still applies.
 
 ## Wallpaper sources
 

@@ -606,6 +606,23 @@ bool SkinView::Build(Built &built, size_t index, UINT width, UINT height) {
     const float margin = panel.margin / 100.0f * std::min(w, h);
 
     float px = h * panel.size / 100.0f;
+    if(!panel.imagePixels.empty()) {
+        const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
+        if(FAILED(dc_->CreateBitmap(D2D1::SizeU(panel.imageWidth,panel.imageHeight),panel.imagePixels.data(),panel.imageWidth*4,&properties,&built.text)))return false;
+        built.imageSize=D2D1::SizeF(panel.imageDisplayWidth*px,panel.imageDisplayHeight*px);
+        const float fit=std::min({1.0f,std::max(1.0f,w-2*margin)/built.imageSize.width,std::max(1.0f,h-2*margin)/built.imageSize.height});
+        built.imageSize.width*=fit;built.imageSize.height*=fit;
+        built.at=D2D1::Point2F((column==0?margin:column==1?w/2:w-margin)+panel.offsetX*w/100,
+                              (row==0?margin:row==1?h/2:h-margin)+panel.offsetY*h/100);
+        built.at.x-=alignColumn*built.imageSize.width/2;
+        built.at.y-=row*built.imageSize.height/2;
+        built.at.x+=PanelShift(built.at.x,built.at.x+built.imageSize.width,w);
+        built.at.y+=PanelShift(built.at.y,built.at.y+built.imageSize.height,h);
+        built.px=px;
+        Bound bound{L"p"+std::to_wstring(index+1),D2D1::RectF(built.at.x,built.at.y,built.at.x+built.imageSize.width,built.at.y+built.imageSize.height)};
+        built.bounds.push_back(bound);
+        return true;
+    }
     std::vector<Line> lines(panel.lines.size());
     // Narrow or portrait displays: a panel whose text is wider than the space between its margins
     // is drawn smaller to fit. A line with a spectrum may run the display's whole width instead:
@@ -1017,7 +1034,7 @@ D2D1_RECT_F SkinView::AreaOf(const Built &b, const skin::Panel &panel) const {
                            std::max(area.bottom, bottom));
     };
     const D2D1_SIZE_U size = b.text->GetPixelSize();
-    add(b.at.x, b.at.y, b.at.x + (float)size.width, b.at.y + (float)size.height);
+    add(b.at.x, b.at.y, b.at.x + (b.imageSize.width>0?b.imageSize.width:(float)size.width), b.at.y + (b.imageSize.height>0?b.imageSize.height:(float)size.height));
     for (const skin::Shadow &sh : panel.shadows) {
         const float x = b.at.x + std::round(sh.x * b.px), y = b.at.y + std::round(sh.y * b.px);
         const float blur = std::ceil(3.0f * std::max(0.5f, sh.blur * b.px)) + 1.0f;
@@ -1123,7 +1140,8 @@ bool SkinView::Draw(ID2D1Bitmap1 *target, UINT width, UINT height, size_t slot, 
                 dc_->DrawImage(effect, D2D1::Point2F(b.at.x + std::round(sh.x * b.px), b.at.y + std::round(sh.y * b.px)));
             }
         }
-        dc_->DrawImage(b.text.Get(), b.at);
+        if(b.imageSize.width>0)dc_->DrawBitmap(b.text.Get(),D2D1::RectF(b.at.x,b.at.y,b.at.x+b.imageSize.width,b.at.y+b.imageSize.height));
+        else dc_->DrawImage(b.text.Get(), b.at);
         if (b.live) dc_->DrawImage(b.live.Get(), b.at);
         if (layered) dc_->PopLayer();
         dc_->SetTransform(D2D1::IdentityMatrix());

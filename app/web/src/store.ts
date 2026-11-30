@@ -23,7 +23,7 @@ export type Dialog = { id: number } & (
   | { kind: 'newTheme' }
   | { kind: 'wallpaper' }
   | { kind: 'addComponent' }
-  | { kind: 'rainmeter'; skins: import('./types').RainmeterSkin[]; skipped: number }
+  | { kind: 'rainmeter'; skins: import('./types').RainmeterSkin[]; skipped: number; rejected: {source:string;reason:string}[] }
   | { kind: 'copyComponents' }  // the open theme's components, to other themes
   | { kind: 'workshop'; wallpaper: boolean }  // with `wallpaper`, one, for the open theme
   | { kind: 'import'; from?: number }  // what to import; `from` is the dialog it was opened from
@@ -321,7 +321,7 @@ function receive(m: FromNative) {
       break;
     }
     case 'preview': onPreview(m); break;
-    case 'rainmeter': openDialog({kind:'rainmeter',skins:m.skins,skipped:m.skipped}); break;
+    case 'rainmeter': openDialog({kind:'rainmeter',skins:m.skins,skipped:m.skipped,rejected:m.rejected??[]}); break;
     case 'toast': toast(m.text); break;
     case 'problem': openDialog({ kind: 'problem', text: m.text }); break;
     case 'busy': setState({ busy: m.label ? { label: m.label, percent: m.percent ?? 0 } : null }); break;

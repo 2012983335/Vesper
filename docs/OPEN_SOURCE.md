@@ -93,4 +93,4 @@ WebView2 Loader 的本地许可与 NOTICE 单独保留，不能把整个 Edge �
 
 管理界面的「关于」入口已精简，以上文件仍保留在安装目录。导入的壁纸、Live2D 模型、音乐及 Wallpaper Engine 创意工坊作品仍受各自作者授权约束；项目开源许可不代替这些资源的授权。
 
-Rainmeter 兼容导入由本项目的 INI 转换器实现（config/src/rainmeter.cpp），不打包或启动 Rainmeter，也不使用其源码。RMSKIN／ZIP 文本读取使用 Windows 自带 PowerShell 的 .NET ZipArchive；只提取有限大小的 INI／INC 文件，不执行包内脚本或插件。转换后的文字由现有原生组件渲染器绘制，时间字段由系统时间格式接口提供。原皮肤作者和许可元数据随转换保留，导入不改变原皮肤的授权。
+Rainmeter 兼容导入由本项目的 INI 转换器实现（config/src/rainmeter.cpp），不打包或启动 Rainmeter，也不使用其源码。嵌套的 RMSKIN／ZIP 读取使用 Windows 自带 PowerShell 的 .NET ZipArchive，按数量、展开大小和深度限制提取配置及静态图片。图片由用户进程中的 Windows WIC 转换为受限的预乘 BGRA 像素数据，原生组件渲染器通过 Direct2D 绘制；锁屏端无需解码原始图片。转换不执行包内脚本或插件。时间字段由系统时间格式接口提供，原皮肤作者和许可元数据随转换保留，导入不改变原皮肤的授权。
