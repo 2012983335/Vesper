@@ -185,6 +185,11 @@ private:
     void Shape(const std::wstring &themeId, UINT width, UINT *height) const;
     bool SceneFrame(const std::wstring &id, UINT width, UINT height, double time, bool motion,
                     std::vector<uint8_t> *bytes, std::wstring *bounds);
+    void SharedSceneFrame(const json::Value &message);
+    Microsoft::WRL::ComPtr<ICoreWebView2SharedBuffer> sceneShared_;
+    std::wstring sceneSharedToken_;
+    UINT sceneSharedWidth_ = 0, sceneSharedHeight_ = 0;
+    bool previewMinimized_ = false;
     // What the lock-screen preview draws components with, as this person's own lock screen would:
     // the battery now, and what is playing in this session if settings.ini's `media` allows it.
     // `ready` is false until what is playing has been read once (it is read on a thread of its own).

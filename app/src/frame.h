@@ -39,6 +39,7 @@ public:
     // Tells the page the window's title, whether it is maximised and active, and how its maximise
     // button is: as these change, and after the title is set again in another language.
     void Tell();
+    void Fullscreen(bool enabled);
 
 private:
     static LRESULT CALLBACK EdgeProc(HWND edge, UINT msg, WPARAM wp, LPARAM lp);
@@ -58,6 +59,9 @@ private:
     // Inactive until Windows says otherwise, which it does when it shows the window activated.
     bool dark_ = false, active_ = false, maximised_ = false;
     bool backdrop_ = false;
+    bool fullscreen_ = false;
+    LONG_PTR savedStyle_ = 0;
+    WINDOWPLACEMENT savedPlacement_{sizeof(WINDOWPLACEMENT)};
     bool hover_ = false, press_ = false, tracking_ = false;
     Sender send_;
 };

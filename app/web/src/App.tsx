@@ -42,7 +42,7 @@ export function App() {
   useBack();
   return (
     <FluentProvider theme={dark ? darkTheme : lightTheme}>
-      <div className="app">
+      {!s.lock && <div className="app">
         <AppBar />
         <div className="workspace">
           {!s.setup && <Navigation />}
@@ -50,9 +50,9 @@ export function App() {
             <Fallback>{s.setup ? <SetupPage /> : !s.lib ? <div className="ui-loading" role="status"><Progress value={null} label={t('ui.loading')} />{t('ui.loading')}</div> : <Page />}</Fallback>
           </div>
         </div>
-      </div>
-      <Toasts />
-      <Dialogs />
+      </div>}
+      {!s.lock && <Toasts />}
+      {!s.lock && <Dialogs />}
       {s.lock && <LockPreview key={s.lock.theme + '/' + (s.lock.ratio || 0)} theme={s.lock.theme} ratio={s.lock.ratio} />}
     </FluentProvider>
   );

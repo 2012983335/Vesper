@@ -58,8 +58,8 @@ void Frame::Colours(bool dark) {
     dark_ = dark;
     HIGHCONTRASTW contrast{sizeof(contrast)};
     const bool highContrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0) && (contrast.dwFlags&HCF_HIGHCONTRASTON);
-    const DWM_SYSTEMBACKDROP_TYPE backdrop=highContrast?DWMSBT_NONE:DWMSBT_MAINWINDOW;
-    backdrop_ = SUCCEEDED(DwmSetWindowAttribute(window_,DWMWA_SYSTEMBACKDROP_TYPE,&backdrop,sizeof(backdrop))) && !highContrast;
+    const DWM_SYSTEMBACKDROP_TYPE backdrop=highContrast||fullscreen_?DWMSBT_NONE:DWMSBT_MAINWINDOW;
+    backdrop_ = SUCCEEDED(DwmSetWindowAttribute(window_,DWMWA_SYSTEMBACKDROP_TYPE,&backdrop,sizeof(backdrop))) && !highContrast && !fullscreen_;
     const MARGINS margins = backdrop_ ? MARGINS{-1,-1,-1,-1} : MARGINS{};
     if (FAILED(DwmExtendFrameIntoClientArea(window_, &margins))) backdrop_ = false;
     const int i = dark ? 1 : 0;
@@ -69,8 +69,9 @@ void Frame::Colours(bool dark) {
     DwmSetWindowAttribute(window_, DWMWA_USE_IMMERSIVE_DARK_MODE, &immersiveDark, sizeof(immersiveDark));
     // Windows 11 only; Windows 10 refuses them and keeps its own greys.
     DwmSetWindowAttribute(window_, DWMWA_CAPTION_COLOR, &kBar[i], sizeof(COLORREF));
-    DwmSetWindowAttribute(window_, DWMWA_BORDER_COLOR, &kBorder[i], sizeof(COLORREF));
-    const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
+    const COLORREF border = fullscreen_ ? DWMWA_COLOR_NONE : kBorder[i];
+    DwmSetWindowAttribute(window_, DWMWA_BORDER_COLOR, &border, sizeof(border));
+    const DWM_WINDOW_CORNER_PREFERENCE corners = fullscreen_ ? DWMWCP_DONOTROUND : DWMWCP_ROUND;
     DwmSetWindowAttribute(window_, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
     // What shows where the page has not drawn yet, such as the part a resize has just uncovered.
     if (HBRUSH brush = CreateSolidBrush(kBackground[i])) {
@@ -85,11 +86,36 @@ int Frame::Border() const {
     return GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 }
 
+void Frame::Fullscreen(bool enabled) {
+    if (!window_ || fullscreen_ == enabled) return;
+    if (enabled) {
+        MONITORINFO monitor{sizeof(monitor)};
+        if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+        GetWindowPlacement(window_, &savedPlacement_);
+        savedStyle_ = GetWindowLongPtrW(window_, GWL_STYLE);
+        fullscreen_ = true;
+        // Keep minimise and Alt+F4 available while removing only the visible frame.
+        SetWindowLongPtrW(window_, GWL_STYLE, (savedStyle_ & ~(WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX)) | WS_POPUP);
+        Colours(dark_);
+        SetWindowPos(window_, HWND_TOP, monitor.rcMonitor.left, monitor.rcMonitor.top,
+                     monitor.rcMonitor.right-monitor.rcMonitor.left, monitor.rcMonitor.bottom-monitor.rcMonitor.top,
+                     SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    } else {
+        fullscreen_ = false;
+        SetWindowLongPtrW(window_, GWL_STYLE, savedStyle_);
+        Colours(dark_);
+        SetWindowPlacement(window_, &savedPlacement_);
+        SetWindowPos(window_, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    Place();
+}
+
 bool Frame::Handle(UINT msg, WPARAM wp, LPARAM lp, LRESULT *result) {
     // Until Attach, while the window is being created, it keeps Windows' frame.
     if (!window_) return false;
     switch (msg) {
     case WM_NCCALCSIZE: {
+        if (fullscreen_) { *result = 0; return true; }
         if (!wp) return false;
         auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(lp);
         const RECT proposed = params->rgrc[0];
@@ -123,6 +149,7 @@ bool Frame::Handle(UINT msg, WPARAM wp, LPARAM lp, LRESULT *result) {
         return true;
     }
     case WM_NCHITTEST: {
+        if (fullscreen_) { *result = HTCLIENT; return true; }
         // Reached where the page does not cover the window: the borders outside the client area,
         // which Windows answers, and the client area while the page is not there yet.
         *result = DefWindowProcW(window_, msg, wp, lp);
@@ -157,6 +184,7 @@ void Frame::Raise() { Place(); }
 
 void Frame::Place() {
     if (!top_ || !max_) return;
+    if (fullscreen_) { ShowWindow(top_, SW_HIDE); ShowWindow(max_, SW_HIDE); return; }
     RECT client{};
     GetClientRect(window_, &client);
     const bool edge = !IsZoomed(window_) && !IsIconic(window_);
@@ -186,7 +214,9 @@ void Frame::Tell() {
 
 bool Frame::OnPage(const json::Value &m) {
     const std::wstring op = m[L"op"].Str();
+    if (op == L"fullscreen") { Fullscreen(m[L"enabled"].Bool()); return true; }
     if (op == L"ready") {
+        Fullscreen(false);
         // The page has just (re)started: it learns how the window is, then the window answers
         // `ready` as usual.
         Tell();

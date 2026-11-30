@@ -336,10 +336,12 @@ std::vector<uint8_t> Host::Bitmap(std::wstring *why) const {
     s_->context->CopyResource(s_->readback.Get(), s_->copy.Get());
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(s_->context->Map(s_->readback.Get(), 0, D3D11_MAP_READ, 0, &m))) return {};
-    std::vector<uint8_t> pixels((size_t)s_->width * s_->height * 4);
-    for (int y = 0; y < s_->height; ++y) memcpy(pixels.data() + (size_t)y * s_->width * 4, (uint8_t *)m.pData + (size_t)y * m.RowPitch, (size_t)s_->width * 4);
+    std::vector<uint8_t> bitmap(bitmap::kHeaderBytes + (size_t)s_->width * s_->height * 4);
+    if (!bitmap::MakeHeader(s_->width, s_->height, bitmap.data())) { s_->context->Unmap(s_->readback.Get(), 0); return {}; }
+    for (int y = 0; y < s_->height; ++y) memcpy(bitmap.data() + bitmap::kHeaderBytes + (size_t)y * s_->width * 4, (uint8_t *)m.pData + (size_t)y * m.RowPitch, (size_t)s_->width * 4);
     s_->context->Unmap(s_->readback.Get(), 0);
-    return bitmap::Build(s_->width, s_->height, pixels.data(), pixels.size());
+    for (size_t at = bitmap::kHeaderBytes + 3; at < bitmap.size(); at += 4) bitmap[at] = 255;
+    return bitmap;
 }
 float Host::Milliseconds() const { return s_ ? s_->status->milliseconds : 0; }
 float Host::RenderFps() const { return s_ ? s_->status->renderFps : 0; }

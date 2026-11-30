@@ -5,9 +5,10 @@
 // of that shape would show it, with black bars around it.
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { t as tr } from '../i18n';
-import { SceneFrames, SpectrumFrames, WallpaperVideo } from '../media';
+import { SpectrumFrames, WallpaperVideo } from '../media';
+import { SharedSceneFrames } from './SharedSceneFrames';
 import { calm } from '../motion';
-import { lockUrl, ORIGIN } from '../native';
+import { lockUrl, ORIGIN, send } from '../native';
 import { motion } from '../preview';
 import { setState, shapeOf, themeOf, useStore, wallSlices, type Slice } from '../store';
 import { Button, cx } from '../ui/controls';
@@ -214,6 +215,7 @@ export function LockPreview({ theme: id, ratio }: { theme: string; ratio?: numbe
   const scene = !!t && (t.wallpaperKind === 'scene' || t.wallpaperKind === 'web');
   const [started, setStarted] = useState(!(video || scene));
   const [woke, setWoke] = useState(false);
+  const [idle, setIdle] = useState(false);
   const parts = useEntering(id, query, slices.length > 1);
   // As the logon screen does: the components start coming in once the wallpaper is up (moving,
   // for a video or a scene), each after its own delay. A frame later, so that each picture is
@@ -227,6 +229,7 @@ export function LockPreview({ theme: id, ratio }: { theme: string; ratio?: numbe
   const close = () => setState({ lock: null });
 
   useEffect(() => {
+    send('fullscreen', { enabled: true });
     root.current?.focus();
     if (!calm()) root.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'linear' });
     const key = (e: KeyboardEvent) => {
@@ -236,7 +239,21 @@ export function LockPreview({ theme: id, ratio }: { theme: string; ratio?: numbe
       else setWoke(true);
     };
     document.addEventListener('keydown', key, true);
-    return () => document.removeEventListener('keydown', key, true);
+    let timer = 0;
+    let position = '';
+    const reset = () => { clearTimeout(timer); setIdle(false); timer = window.setTimeout(() => setIdle(true), 5000); };
+    const pointer = (e: PointerEvent) => {
+      const next = `${e.screenX},${e.screenY}`;
+      if (next !== position) { position = next; reset(); }
+    };
+    reset();
+    document.addEventListener('pointermove', pointer);
+    return () => {
+      document.removeEventListener('keydown', key, true);
+      document.removeEventListener('pointermove', pointer);
+      clearTimeout(timer);
+      send('fullscreen', { enabled: false });
+    };
   }, []);
 
   if (!t) return null;
@@ -252,8 +269,8 @@ export function LockPreview({ theme: id, ratio }: { theme: string; ratio?: numbe
         ? { transform: 'scale(1.08)', opacity: 0, transition: `transform ${leave}s cubic-bezier(.33, 1, .68, 1), opacity ${leave}s ease-in-out` }
         : { opacity: 0, transition: wake === 'cut' ? 'none' : `opacity ${leave}s linear` };
   return (
-    <div ref={root} className="lock" role="dialog" aria-label={tr('lock.label')} tabIndex={-1} onPointerDown={() => setWoke(true)}>
-      <div className="lock-frame" style={{ width: `min(100vw, ${(100 * aspect).toFixed(2)}vh)`, height: `min(100vh, ${(100 / aspect).toFixed(2)}vw)` }}>
+    <div ref={root} className={cx('lock', idle && 'idle')} role="dialog" aria-label={tr('lock.label')} tabIndex={-1} onPointerDown={() => setWoke(true)}>
+      <div className="lock-frame" style={ratio ? { width: `min(100vw, ${(100 * aspect).toFixed(2)}vh)`, height: `min(100vh, ${(100 / aspect).toFixed(2)}vw)` } : { width: '100%', height: '100%' }}>
         {slices.length > 1 ? <AfterWake still={lockUrl(id, 'still', query)} slices={slices} others={s.lib?.settings.otherDisplays ?? 'blur'} />
           : <SignIn still={lockUrl(id, 'still', query)} />}
 
@@ -264,7 +281,7 @@ export function LockPreview({ theme: id, ratio }: { theme: string; ratio?: numbe
               style={fade(started, 0)} slices={slices} />
           )}
           {scene && (
-            <SceneFrames theme={id} width={w} height={ratio ? h : 0} moving={!calm() && !t.sceneStatic} onFrame={() => setStarted(true)}
+            <SharedSceneFrames theme={id} width={w} height={ratio ? h : 0} moving={!calm() && !t.sceneStatic} onFrame={() => setStarted(true)}
               style={fade(started, 0)} />
           )}
           {parts?.map(p => <EnteringPart key={p.part} p={p} go={go} woke={false} leave={0} />)}

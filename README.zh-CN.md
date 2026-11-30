@@ -18,7 +18,7 @@ Vesper 是通过 Codex 协助改版的 Windows 动态锁屏与壁纸组件管理
 
 ## 主要功能
 
-当前版本：**1.0.1**，详见[更新说明](CHANGELOG.md)。
+当前版本：**1.0.3**，详见[更新说明](CHANGELOG.md)。
 
 - 图片、视频动态锁屏，以及默认星轨图片主题。
 - 网页 / Live2D 实时渲染与 Wallpaper Engine 场景导入。

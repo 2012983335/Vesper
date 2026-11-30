@@ -76,6 +76,8 @@ std::wstring RunningWallpaperEngine() {
 }
 bool ControlWallpaper(const std::wstring &exe,const std::wstring &command,const std::wstring &location,
                       const std::wstring &project,int width,int height,bool background=false) {
+    // Never let a missing target turn a Vesper cleanup into a global desktop command.
+    if(location.empty())return false;
     std::wstring args=L"\""+exe+L"\" -control "+command;
     if(command==L"openWallpaper")args+=L" -file \""+project+L"\" -playInWindow \""+location+L"\" -width "+std::to_wstring(width)+L" -height "+std::to_wstring(height)+L" -borderless";
     else if(command==L"applyProperties") {
@@ -90,7 +92,7 @@ bool ControlWallpaper(const std::wstring &exe,const std::wstring &command,const 
     PROCESS_INFORMATION process{};
     const auto slash=exe.find_last_of(L"\\/");const std::wstring cwd=slash==std::wstring::npos?L"":exe.substr(0,slash);
     if(!CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,cwd.empty()?nullptr:cwd.c_str(),&startup,&process))return false;
-    CloseHandle(process.hThread);const DWORD wait=WaitForSingleObject(process.hProcess,10000);DWORD code=1;
+    CloseHandle(process.hThread);const DWORD wait=WaitForSingleObject(process.hProcess,command==L"closeWallpaper"?1000:10000);DWORD code=1;
     if(wait==WAIT_OBJECT_0)GetExitCodeProcess(process.hProcess,&code);
     else TerminateProcess(process.hProcess,1);
     CloseHandle(process.hProcess);return wait==WAIT_OBJECT_0&&code==0;
@@ -275,7 +277,7 @@ struct Browser {
                 if(SUCCEEDED(com))RoUninitialize();
             });
             captureSession.StartCapture();
-            SetWindowPos(window,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+            SetWindowPos(window,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
             ComPtr<ITaskbarList> taskbar;
             if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))&&SUCCEEDED(taskbar->HrInit()))taskbar->DeleteTab(window);
             return true;
@@ -432,7 +434,7 @@ struct Browser {
         if(command->backgroundPreview) {
             const int x=GetSystemMetrics(SM_CXSCREEN)-1;
             const int y=GetSystemMetrics(SM_CYSCREEN)-1;
-            SetWindowPos(window,HWND_BOTTOM,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE);
+            SetWindowPos(window,HWND_BOTTOM,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
         }
         if(const auto *file=scene::Find(files,L"engine/vesper-settings.json")) {
             json::Value state;
@@ -447,7 +449,6 @@ struct Browser {
         SetTimer(controlWindow,1,16,nullptr);return true;
     }
     ~Browser() {
-        if(engine && window && IsWindow(window))PostMessageW(window,WM_CLOSE,0,0);
         if(captureStop)SetEvent(captureStop);
         if(captureThread.joinable())captureThread.join();
         if(captureSession)captureSession.Close();if(framePool)framePool.Close();
@@ -455,7 +456,10 @@ struct Browser {
         if(controller)controller->Close();view.Reset();controller.Reset();environment.Reset();
         if(controlWindow)DestroyWindow(controlWindow);
         if(window&&!engine)DestroyWindow(window);
-        if(!engineExe.empty()&&!engineLocation.empty())ControlWallpaper(engineExe,L"closeWallpaper",engineLocation,L"",0,0);
+        // Release WGC before asking the foreign UI thread to destroy its captured window.
+        if(!engineExe.empty()&&!engineLocation.empty()&&
+           !ControlWallpaper(engineExe,L"closeWallpaper",engineLocation,L"",0,0)&&window&&IsWindow(window))
+            PostMessageW(window,WM_CLOSE,0,0);
         if(!profile.empty())secure::RemoveTree(profile);
     }
 };
@@ -475,7 +479,7 @@ int wmain(int argc,wchar_t **argv) {
                 browser.engineLocation=L"Vesper Settings Preview "+RandomHex(8);
                 const int width=std::min<int>(1280,command.width-480),height=std::max(360,width*9/16);
                 if(ControlWallpaper(browser.engineExe,L"openWallpaper",browser.engineLocation,std::wstring(argv[2])+L"\\engine\\project.json",width,height)) {
-                    for(ULONGLONG end=GetTickCount64()+10000;GetTickCount64()<end;) {if(HWND preview=FindWindowW(nullptr,browser.engineLocation.c_str())){SetWindowPos(preview,HWND_TOP,480,50,width,height,SWP_NOACTIVATE);break;}Sleep(50);}
+                    for(ULONGLONG end=GetTickCount64()+10000;GetTickCount64()<end;) {if(HWND preview=FindWindowW(nullptr,browser.engineLocation.c_str())){SetWindowPos(preview,HWND_TOP,480,50,width,height,SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);break;}Sleep(50);}
                 }
             }
             command.width=460;command.height=std::min<UINT>(1000,command.height);

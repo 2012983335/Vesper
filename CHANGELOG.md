@@ -1,5 +1,23 @@
 # 更新说明 / Changelog
 
+## 1.0.3 — 2026-11-30
+
+- 场景捕获结束时先停止并释放捕获会话，再关闭对应的 Wallpaper Engine 窗口，避免捕获与窗口销毁交叉进行。
+- 跨进程窗口定位改为异步，场景关闭命令缩短等待，并拒绝没有明确目标的控制命令。
+- 共享预览连接切换不再清空其他预览实例，快速尺寸变化延迟启动，减少重复创建渲染进程。
+
+Scene capture now stops before its Wallpaper Engine window is closed. Cross-process window positioning is asynchronous; shared-preview handshakes no longer discard unrelated renderers, and resizing coalesces renderer starts.
+
+## 1.0.2 — 2026-11-30
+
+- 全屏预览改用复用的只读共享像素缓冲区，减少网页／场景每帧位图传输和解码开销，保持原分辨率；旧版 WebView2 自动回退到原预览方式。
+- 预览时暂停主题页背后的预览；退出或最小化时释放预览渲染资源。
+- 预览使用无边框全屏窗口，铺满当前显示器；退出后恢复原窗口的位置与尺寸。
+- 鼠标停止移动 5 秒后隐藏操作提示、退出按钮和指针；移动鼠标后恢复，Esc 始终可退出。主题中的时钟及其他组件继续显示。
+- 壁纸自带的装饰细边保持原样。
+
+Fullscreen previews now use a reusable read-only shared pixel buffer, hide controls and the cursor after five idle seconds, and fill the current monitor without a window frame. Theme widgets and wallpaper artwork are preserved. Exiting restores the original window placement.
+
 ## 1.0.1 — 2026-11-30
 
 本次合并此前未发布的本地更新，版本号改为三段数字，不再使用 preview 后缀。

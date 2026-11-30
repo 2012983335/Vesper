@@ -501,11 +501,16 @@ LRESULT Host::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         }
         break;
     case WM_SIZE:
-        if (wp == SIZE_MINIMIZED) scenePreviews_.clear();
+        {
+        const bool notify=previewMinimized_!=(wp==SIZE_MINIMIZED);
+        previewMinimized_=wp==SIZE_MINIMIZED;
+        if (wp == SIZE_MINIMIZED) { scenePreviews_.clear(); sceneShared_.Reset(); sceneSharedToken_.clear(); }
         if(controller_)controller_->put_IsVisible(wp!=SIZE_MINIMIZED);
         if(view_){Microsoft::WRL::ComPtr<ICoreWebView2_3> suspend;if(SUCCEEDED(view_.As(&suspend))){if(wp==SIZE_MINIMIZED)suspend->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>([window=hwnd_,suspend](HRESULT,BOOL){if(IsWindow(window)&&!IsIconic(window))suspend->Resume();return S_OK;}).Get());else suspend->Resume();}}
+        if(notify){json::Writer message;message.BeginObject().Member(L"type",L"previewVisibility").Member(L"visible",!previewMinimized_).EndObject();Send(message);}
         Fit();
         return 0;
+        }
     case WM_TIMER:
         if (wp == kDisplaysTimer) {
             KillTimer(hwnd_, kDisplaysTimer);
@@ -587,6 +592,7 @@ LRESULT Host::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         if(wallpaperConfigProcess_)TerminateProcess(wallpaperConfigProcess_,1);
             if (exporting_) exportCancel_ = true;
         }
+        frame_.Fullscreen(false);
         SavePlacement(hwnd_);
         DestroyWindow(hwnd_);
         return 0;
@@ -1030,6 +1036,7 @@ bool Host::SceneFrame(const std::wstring &id, UINT width, UINT height, double ti
         if (entry.preview->Failed(&why)) { entry.failed=true; ALOG(L"preview: scene %s stopped (%s)",wallpaper.id.c_str(),why.c_str()); }
         return false;
     }
+    if (!bounds) return true;
     json::Writer w; w.BeginArray(); size_t n=0;
     for (const auto &r : entry.preview->Bounds()) {
         ++n; if (r[2] <= 0 || r[3] <= 0) continue;
@@ -1045,6 +1052,53 @@ data::Snapshot Host::LockData(bool *ready) {
     s.battery = data::ReadBattery();
     s.media = previewMedia_.Get(library_.settings().media, ready);
     return s;
+}
+
+void Host::SharedSceneFrame(const json::Value &m) {
+    const auto token=m[L"token"].Str(), id=m[L"theme"].Str();
+    const double rawWidth=m[L"width"].Num(), rawHeight=m[L"height"].Num(), time=m[L"time"].Num();
+    if(token.empty()||token.size()>64||!library_.Entry(id)||!std::isfinite(rawWidth)||!std::isfinite(rawHeight)||
+       rawWidth<16||rawWidth>3840||rawHeight<0||rawHeight>2400||!std::isfinite(time)||time<0||time>86400)return;
+    if(sceneSharedToken_!=token){sceneShared_.Reset();sceneSharedToken_=token;}
+    json::Writer answer;
+    answer.BeginObject().Member(L"type",L"sceneSharedFrame").Member(L"token",token);
+    ComPtr<ICoreWebView2Environment12> sharedEnvironment;
+    ComPtr<ICoreWebView2_17> sharedView;
+    bool available=SUCCEEDED(env_.As(&sharedEnvironment))&&SUCCEEDED(view_.As(&sharedView));
+    bool ready=false;
+    UINT width=(UINT)rawWidth,height=(UINT)rawHeight;
+    const bool shaped=height==0;
+    if(shaped)Shape(id,width,&height);
+    std::vector<uint8_t> bytes;
+    int frameW=0,frameH=0;
+    if(available&&!IsIconic(hwnd_)&&SceneFrame(id,width,height,time,m[L"motion"].Bool(),&bytes,nullptr)&&
+       bitmap::ReadSize(bytes.data(),bytes.size(),bytes.size(),&frameW,&frameH)) {
+        const auto theme=library_.Edited(id);
+        auto *pixels=bytes.data()+bitmap::kHeaderBytes;
+        const size_t count=(size_t)frameW*frameH;
+        ApplyBrightness(pixels,count,4,theme.brightness);
+        BlurWallpaper(pixels,(UINT)frameW,(UINT)frameH,theme.blur,shaped?Wall((UINT)frameW,(UINT)frameH):std::vector<Screen>());
+        const bool created=!sceneShared_||sceneSharedToken_!=token||sceneSharedWidth_!=(UINT)frameW||sceneSharedHeight_!=(UINT)frameH;
+        if(created) {
+            sceneShared_.Reset();
+            available=SUCCEEDED(sharedEnvironment->CreateSharedBuffer(count*4,&sceneShared_));
+            sceneSharedToken_=token;sceneSharedWidth_=frameW;sceneSharedHeight_=frameH;
+        }
+        BYTE *destination=nullptr;
+        if(available&&SUCCEEDED(sceneShared_->get_Buffer(&destination))) {
+            auto *rgba=reinterpret_cast<uint32_t *>(destination);
+            // BGRA to RGBA in one pass. The page only reads; its next request acknowledges the copy.
+            for(size_t n=0;n<count;++n){uint32_t p;memcpy(&p,pixels+n*4,4);rgba[n]=0xff000000u|(p&0x0000ff00u)|((p&0x00ff0000u)>>16)|((p&0x000000ffu)<<16);}
+            ready=true;
+            if(created) {
+                json::Writer metadata;
+                metadata.BeginObject().Member(L"type",L"sceneShared").Member(L"token",token).Member(L"width",frameW).Member(L"height",frameH).EndObject();
+                available=SUCCEEDED(sharedView->PostSharedBufferToScript(sceneShared_.Get(),COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY,metadata.text().c_str()));
+            }
+        }
+    }
+    answer.Member(L"available",available).Member(L"ready",ready&&available).EndObject();
+    Send(answer);
 }
 
 void Host::OnResource(ICoreWebView2WebResourceRequestedEventArgs *args) {
@@ -1296,6 +1350,13 @@ void Host::OnResource(ICoreWebView2WebResourceRequestedEventArgs *args) {
 }
 
 void Host::OnMessage(const json::Value &m) {
+    if (m[L"op"].Str() == L"sceneSharedFrame") { SharedSceneFrame(m); return; }
+    if (m[L"op"].Str() == L"sceneSharedStop") {
+        if (m[L"token"].Str() == sceneSharedToken_) {
+            sceneShared_.Reset(); sceneSharedToken_.clear();
+        }
+        return;
+    }
     if (m[L"op"].Str() == L"sceneStop") {
         const auto id=m[L"theme"].Str(); const UINT width=(UINT)m[L"width"].Num(); UINT height=(UINT)m[L"height"].Num();
         if (!height && width && library_.Entry(id)) Shape(id,width,&height);

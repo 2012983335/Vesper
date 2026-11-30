@@ -8,6 +8,14 @@ export const MEDIA = 'https://wallpapers.vesper.invalid/';  // the wallpaper sto
 interface WebView {
   postMessage(message: unknown): void;
   addEventListener(type: 'message', listener: (e: { data: FromNative }) => void): void;
+  removeEventListener(type: 'message', listener: (e: { data: FromNative }) => void): void;
+  addEventListener(type: 'sharedbufferreceived', listener: (e: SharedFrameBuffer) => void): void;
+  removeEventListener(type: 'sharedbufferreceived', listener: (e: SharedFrameBuffer) => void): void;
+  releaseBuffer(buffer: ArrayBuffer): void;
+}
+export interface SharedFrameBuffer {
+  getBuffer(): ArrayBuffer;
+  additionalData?: { type: string; token: string; width: number; height: number };
 }
 const webview: WebView | undefined = (window as unknown as { chrome?: { webview?: WebView } }).chrome?.webview;
 
@@ -16,8 +24,16 @@ export function send(op: string, args?: Record<string, unknown>) {
 }
 
 export function listen(handler: (m: FromNative) => void) {
-  webview?.addEventListener('message', e => handler(e.data));
+  const listener = (e: {data: FromNative}) => handler(e.data);
+  webview?.addEventListener('message', listener);
+  return () => webview?.removeEventListener('message', listener);
 }
+
+export function listenSharedFrames(handler: (e: SharedFrameBuffer) => void) {
+  webview?.addEventListener('sharedbufferreceived', handler);
+  return () => webview?.removeEventListener('sharedbufferreceived', handler);
+}
+export function releaseFrameBuffer(buffer: ArrayBuffer) { webview?.releaseBuffer(buffer); }
 
 export const videoUrl = (ref: string) => `${MEDIA}${ref}/video.mp4`;
 export const thumbUrl = (id: string, revision: number, width: number, tick: number) => `${ORIGIN}thumb/${id}.bmp?w=${width}&r=${revision}.${tick}`;

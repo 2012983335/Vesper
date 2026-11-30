@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Vesper VERSION 1.0.1 LANGUAGES CXX RC)
+project(Vesper VERSION 1.0.3 LANGUAGES CXX RC)
 
 if(NOT MSVC)
     message(FATAL_ERROR "Vesper builds with MSVC.")
