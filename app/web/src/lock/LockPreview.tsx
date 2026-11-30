@@ -264,7 +264,7 @@ export function LockPreview({ theme: id, ratio }: { theme: string; ratio?: numbe
               style={fade(started, 0)} slices={slices} />
           )}
           {scene && (
-            <SceneFrames theme={id} width={w} height={ratio ? h : 0} moving={motion() && !t.sceneStatic} onFrame={() => setStarted(true)}
+            <SceneFrames theme={id} width={w} height={ratio ? h : 0} moving={!calm() && !t.sceneStatic} onFrame={() => setStarted(true)}
               style={fade(started, 0)} />
           )}
           {parts?.map(p => <EnteringPart key={p.part} p={p} go={go} woke={false} leave={0} />)}

@@ -155,6 +155,73 @@ export function SpectrumFrames({ theme, part, query, first }: { theme: string; p
   return <img ref={img} alt="" draggable={false} src={first?.url} style={at} />;
 }
 
+type SceneListener = (url: string, bounds: Bound[] | null) => void;
+interface SceneStream { listeners: Set<SceneListener>; url: string; bounds: Bound[] | null; kick: () => void; stop: () => void; }
+// The hero and its hovered card share a renderer, timeline and decoded frame.
+const sceneStreams = new Map<string, SceneStream>();
+function startSceneStream(theme: string, width: number, height: number, moving: boolean): SceneStream {
+  const size = `w=${width}${height ? '&h=' + height : ''}`;
+  const stream: SceneStream = { listeners: new Set(), url: '', bounds: null, kick: () => {}, stop: () => {} };
+
+  let active = true, timer = 0, url = '', attempts = 0, serial = 0, boundsText = '';
+  const started = performance.now(), controller = new AbortController();
+  let pending: Promise<Response> | null = null;
+  const request = () => fetch(`${ORIGIN}scene/${theme}.bmp?${size}&t=${(moving ? performance.now() - started : 0).toFixed(1)}&motion=${moving ? 1 : 0}`, { cache: 'no-store', signal: controller.signal });
+  const next = async () => {
+    if (!active) return;
+    if (document.hidden) {
+      timer = window.setTimeout(next, 500);
+      return;
+    }
+    const asked = performance.now();
+    const ticket = ++serial;
+    try {
+      const requested = pending ?? request();
+      pending = null;
+      const response = await requested;
+      if (!active || ticket !== serial) return;
+      if (response.ok) {
+        const blob = await response.blob();
+        if (!active || ticket !== serial) return;
+        // Fetch the next frame while this one decodes; keep just one response ahead.
+        if (moving) { pending = request(); void pending.catch(() => {}); }
+        const fresh = URL.createObjectURL(blob), old = url;
+        const decoded = new Image();
+        decoded.src = fresh;
+        try { await decoded.decode(); } catch { URL.revokeObjectURL(fresh); throw new Error('Invalid scene frame'); }
+        if (!active || ticket !== serial) { URL.revokeObjectURL(fresh); return; }
+        url = fresh;
+        stream.url = fresh;
+        const rectangles = response.headers.get('X-Scene-Bounds') || '';
+        const changed = rectangles !== boundsText;
+        if (changed) { boundsText = rectangles; stream.bounds = rectangles ? JSON.parse(rectangles) : null; }
+        for (const frame of stream.listeners) frame(fresh, changed ? stream.bounds : null);
+        if (old) URL.revokeObjectURL(old);
+
+        attempts = 0;
+        if (!moving) return;
+      } else if (++attempts > 400) return;
+    } catch {
+      if (++attempts > 400) return;
+    }
+    if (active) timer = window.setTimeout(next, attempts ? 100 : Math.max(0, 16 - (performance.now() - asked)));
+  };
+  stream.kick = () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(next, 0);
+  };
+  timer = window.setTimeout(next, 0);
+  stream.stop = () => {
+    active = false;
+    controller.abort();
+    clearTimeout(timer);
+    if (url) URL.revokeObjectURL(url);
+    send('sceneStop', { theme, width, height });
+  };
+
+  return stream;
+}
+
 // A scene's frames at `width` x `height` (0: the theme's own shape). With `moving`, frames follow
 // one another; otherwise one frame is shown, and fetched again whenever `refresh` changes.
 export function SceneFrames({ theme, width, height = 0, moving, refresh = 0, onBounds, onFrame, style }: {
@@ -174,48 +241,26 @@ export function SceneFrames({ theme, width, height = 0, moving, refresh = 0, onB
   const size = `w=${width}${height ? '&h=' + height : ''}`;
 
   useEffect(() => {
-    let active = true, timer = 0, url = '', attempts = 0, serial = 0;
-    const started = performance.now();
-    const next = async () => {
-      if (!active) return;
-      if (document.hidden) {
-        timer = window.setTimeout(next, 500);
-        return;
-      }
-      const ticket = ++serial, time = moving ? performance.now() - started : 0;
-      try {
-        const response = await fetch(`${ORIGIN}scene/${theme}.bmp?${size}&t=${time.toFixed(1)}&motion=${moving ? 1 : 0}`, { cache: 'no-store' });
-        if (!active || ticket !== serial) return;
-        if (response.ok) {
-          const blob = await response.blob();
-          if (!active || ticket !== serial) return;
-          const fresh = URL.createObjectURL(blob), old = url;
-          url = fresh;
-          if (img.current) {
-            img.current.src = fresh;
-            img.current.decode().then(() => callbacks.current.onFrame?.(), () => {});
-          }
-          if (old) URL.revokeObjectURL(old);
-          const rectangles = response.headers.get('X-Scene-Bounds');
-          if (rectangles) callbacks.current.onBounds?.(JSON.parse(rectangles));
-          attempts = 0;
-          if (!moving) return;
-        } else if (++attempts > 100) return;
-      } catch {
-        if (++attempts > 100) return;
-      }
-      if (active) timer = window.setTimeout(next, attempts ? 100 : 33);
+    const key = `${theme}/${size}/${moving}`;
+    let stream = sceneStreams.get(key);
+    if (!stream) {
+      stream = startSceneStream(theme, width, height, moving);
+      sceneStreams.set(key, stream);
+    }
+    const frame: SceneListener = (url, bounds) => {
+      if (img.current) img.current.src = url;
+      if (bounds) callbacks.current.onBounds?.(bounds);
+      callbacks.current.onFrame?.();
     };
-    kick.current = () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(next, 0);
-    };
-    timer = window.setTimeout(next, 0);
+    stream.listeners.add(frame);
+    if (stream.url) frame(stream.url, stream.bounds);
+    kick.current = stream.kick;
     return () => {
-      active = false;
-      clearTimeout(timer);
-      if (url) URL.revokeObjectURL(url);
-      send('sceneStop', { theme, width, height });
+      stream.listeners.delete(frame);
+      if (!stream.listeners.size) {
+        stream.stop();
+        sceneStreams.delete(key);
+      }
     };
   }, [theme, size, moving]);
 

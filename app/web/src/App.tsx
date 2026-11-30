@@ -10,6 +10,7 @@ import { SettingsPage } from './settings/SettingsPage';
 import { DiscoverPage } from './steam/DiscoverPage';
 import { SetupPage } from './setup/SetupPage';
 import { send } from './native';
+import { checkUpdates } from './updates';
 import { t } from './i18n';
 import { goBack, onToast, setTab, useStore, type Tab } from './store';
 import { darkTheme, lightTheme, useDark } from './theme';
@@ -37,6 +38,7 @@ class Fallback extends Component<{ children: ReactNode }, { failed: string | nul
 export function App() {
   const dark = useDark();
   const s = useStore();
+  useEffect(() => { if (s.lib?.settings.autoUpdates) void checkUpdates(true); }, [s.lib?.settings.autoUpdates, s.env.version]);
   useBack();
   return (
     <FluentProvider theme={dark ? darkTheme : lightTheme}>

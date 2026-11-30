@@ -19,6 +19,7 @@
 #include "animelogon/paths.h"
 
 #include "events.h"
+#include "screen.h"
 #include "livedata.h"
 #include "overlayexit.h"
 #include "sessionrecord.h"
@@ -291,7 +292,10 @@ void Supervise() {
             saidPaused = paused;
             if (paused) ALOG(L"launcher: paused -- not starting the overlay");
         }
-        if (!child && !paused && session != 0xFFFFFFFF && now >= nextTry && !record.EmptiedInPlace()) {
+        const auto desktopState=screen::ReadSession(session);
+        const bool desktop=desktopState.signedIn && desktopState.state==WTSActive && !desktopState.locked;
+        if(desktop){dismissed=false;nextTry=0;backoff=0;}
+        if (!desktop && !child && !paused && session != 0xFFFFFFFF && now >= nextTry && !record.EmptiedInPlace()) {
             child = SpawnOverlay(session, dismissed, record.HadUser());
             childSession = child ? session : 0xFFFFFFFF;
             spawnedAt = now;
@@ -385,6 +389,7 @@ void WINAPI ServiceMain(DWORD argc, LPWSTR *argv) {
 
 int wmain(int argc, wchar_t **argv) {
     animelogon::log::Open(animelogon::paths::LogPath(L"launcher.log"));
+    animelogon::log::InstallCrashHandler();
     for (int i = 1; i < argc; ++i) {
         if (_wcsicmp(argv[i], L"--console") == 0) {
             ALOG(L"launcher: supervising from the console (Ctrl+C to stop)");

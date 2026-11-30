@@ -16,7 +16,7 @@ $env:WindowsSdkDir = "$sdkRoot/"
 $env:WindowsSdkVerBinPath = "$sdkRoot/bin/$($sdk.Name)/"
 Push-Location $PSScriptRoot
 try {
-    cmake -S . -B build/custom -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_CONFIGURATION=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_CXX_COMPILER=cl -DANIMELOGON_VERSION_SUFFIX=-preview.6 -DANIMELOGON_BUILD=6 -DBUILD_TESTING=OFF
+    cmake -S . -B build/custom -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TRY_COMPILE_CONFIGURATION=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCMAKE_CXX_COMPILER=cl -DANIMELOGON_VERSION_SUFFIX= -DANIMELOGON_BUILD=0 -DBUILD_TESTING=OFF
     if ($LASTEXITCODE) { throw 'CMake configuration failed.' }
     cmake --build build/custom --parallel 6
     if ($LASTEXITCODE) { throw 'C++ build failed.' }

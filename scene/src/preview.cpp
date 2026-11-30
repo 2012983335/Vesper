@@ -33,7 +33,7 @@ struct Preview::State {
     bool sentRunning = false;
     float sentTime = -1;
     Inputs sentInputs;
-    std::vector<uint8_t> still;
+    std::vector<uint8_t> still, lastBitmap;
     ~State() { player.Close(); host.Stop(); if (mf) MFShutdown(); }
     struct Params {
         float scale[2]{}, offset[2]{}, uvMax[2]{};
@@ -65,10 +65,6 @@ std::vector<std::array<float,4>> Preview::Bounds() const { return s_ ? s_->host.
 bool Preview::Open(const WallpaperInfo &w, int width, int height, const skin::Values &values, std::wstring *why, bool author) {
     s_.reset(); auto s = std::make_unique<State>(); Files files; Document doc;
     const auto dir=w.scenePath.substr(0,w.scenePath.find_last_of(L'\\'));
-    if(w.sceneCapture&&!w.sceneWeb) {
-        if(!secure::ReadFileBytes(w.imagePath,&s->still,kMaxBundleBytes)) { if(why)*why=L"scene still is unavailable"; return false; }
-        s_=std::move(s); return true;
-    }
     if (!LoadFiles(dir,false,&files,&doc,why)) return false;
     if (!author && w.sceneFps == 0) {
         if (const auto *still=Find(files,L"still.bmp")) s->still=still->bytes;
@@ -116,14 +112,14 @@ bool Preview::Failed(std::wstring *why) const {
 bool Preview::Frame(const Inputs &input, bool running, std::vector<uint8_t> *bitmap, std::wstring *why) {
     if (!s_ || Failed(why)) return false;
     if (!s_->still.empty()) { *bitmap=s_->still; return true; }
-    auto &s=*s_; s.host.Poll();
+    auto &s=*s_; const bool fresh=s.host.Poll();
     if (s.hasVideo && input.time < s.sentTime) {
         s.sent=false; s.videoReady=false; s.videoTime=-1;
         if (!s.player.Open(s.videoPath,s.device.Get(),s.manager.Get())) { if (why) *why=L"video preview could not rewind"; return false; }
     }
-    const bool received=s.sent && s.host.Ready() && s.host.FrameSequence() >= s.requested;
-    std::vector<uint8_t> completed;
-    if (received) completed=s.host.Bitmap(why);
+    // A moving preview must not wait for the newest command while GPU frames are still in flight.
+    const bool received=s.sent && s.host.Ready() && (running || s.host.FrameSequence() >= s.requested);
+    if (received && (fresh || s.lastBitmap.empty())) s.lastBitmap=s.host.Bitmap(why);
     bool videoChanged=false, videoUpdated=false;
     if (s.hasVideo) {
         VideoPlayer::Frame frame;
@@ -140,6 +136,6 @@ bool Preview::Frame(const Inputs &input, bool running, std::vector<uint8_t> *bit
     }
     if ((s.hasVideo && !s.videoReady) || (!running && s.host.FrameSequence() < s.requested)) return false;
     if (s.author && s.hasVideo && input.time-s.videoTime > s.player.frameSeconds()*1.25) return false;
-    *bitmap=std::move(completed); return !bitmap->empty();
+    *bitmap=s.lastBitmap; return !bitmap->empty();
 }
 }

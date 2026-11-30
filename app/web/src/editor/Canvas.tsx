@@ -403,7 +403,7 @@ export function Canvas() {
             {/* What the display shows, cut at its edges. */}
             <div className="view">
               {scene && pv.width > 0 && (
-                <SceneFrames theme={t.id} width={pv.width} height={pv.height} moving={motion() && !scene.static} refresh={pv.rev}
+                <SceneFrames theme={t.id} width={pv.width} height={pv.height} moving={!calm() && !scene.static} refresh={pv.rev}
                   onBounds={rects => { pv.bounds = pv.bounds.filter(b => b.instance !== 'wallpaper').concat(rects as Bound[]); redraw(); }} />
               )}
               {video && <WallpaperVideo key={wallpaper.ref} wallpaper={wallpaper.ref} fit={t.fit} brightness={t.brightness} blur={t.blur} slices={wallSlices()} />}

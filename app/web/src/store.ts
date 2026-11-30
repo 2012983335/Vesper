@@ -23,6 +23,7 @@ export type Dialog = { id: number } & (
   | { kind: 'newTheme' }
   | { kind: 'wallpaper' }
   | { kind: 'addComponent' }
+  | { kind: 'rainmeter'; skins: import('./types').RainmeterSkin[]; skipped: number }
   | { kind: 'copyComponents' }  // the open theme's components, to other themes
   | { kind: 'workshop'; wallpaper: boolean }  // with `wallpaper`, one, for the open theme
   | { kind: 'import'; from?: number }  // what to import; `from` is the dialog it was opened from
@@ -39,6 +40,7 @@ export interface State {
   screen: number;                   // spanning with components on every screen: which copy was clicked
   hover: { inst: string; pk: string | null } | null;  // what the pointer is over, on the stage or in the list
   busy: { label: string; percent: number } | null;
+  update?: { state: 'checking' | 'available' | 'current' | 'error'; version?: string };
   noVideo: boolean;                 // a video would not play here: stills from now on
   tick: number;                     // the minute, so pictures with a clock are fetched again
   dialogs: Dialog[];
@@ -319,6 +321,7 @@ function receive(m: FromNative) {
       break;
     }
     case 'preview': onPreview(m); break;
+    case 'rainmeter': openDialog({kind:'rainmeter',skins:m.skins,skipped:m.skipped}); break;
     case 'toast': toast(m.text); break;
     case 'problem': openDialog({ kind: 'problem', text: m.text }); break;
     case 'busy': setState({ busy: m.label ? { label: m.label, percent: m.percent ?? 0 } : null }); break;

@@ -1,4 +1,5 @@
 #include "animelogon/settings.h"
+#include "animelogon/playlist.h"
 
 #include <algorithm>
 #include <cmath>
@@ -252,7 +253,14 @@ void Read(const std::wstring &text, Settings *out, bool *namesTheme, std::vector
         const std::wstring_view key = Trim(line.substr(0, eq));
         const std::wstring_view value = Trim(line.substr(eq + 1));
         bool ok = true;
-        if (key == L"monitor_mode") {
+        if (key == L"active_playlist") {
+            ok = value.empty() || (value.size()==16 && IsThemeId(std::wstring(value)));
+            if(ok)s.activePlaylist=value;
+        } else if(key.substr(0,9)==L"playlist.") {
+            ok=playlist::Read(key.substr(9),value,&s);
+        } else if(key==L"auto_updates") {
+            ok=ParseBool(value,&s.autoUpdates);
+        } else if (key == L"monitor_mode") {
             if (value == L"duplicate") s.monitorMode = MonitorMode::Duplicate;
             else if (value == L"span") s.monitorMode = MonitorMode::Span;
             else if (value == L"per-monitor") s.monitorMode = MonitorMode::PerMonitor;
@@ -370,6 +378,8 @@ bool NamesATheme(const std::wstring &text) {
 
 std::wstring SerializeSettings(const Settings &s) {
     std::wstring out = L"# Vesper settings. Edit through the Vesper settings app.\r\n";
+    out += playlist::Write(s);
+    out += L"auto_updates = " + std::wstring(s.autoUpdates ? L"true" : L"false") + L"\r\n";
     out += L"monitor_mode = " + std::wstring(ToString(s.monitorMode)) + L"\r\n";
     out += L"theme = " + s.theme + L"\r\n";
     for (const auto &[monitor, id] : s.screens) out += kScreenPrefix + monitor + L" = " + id + L"\r\n";

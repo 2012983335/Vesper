@@ -865,3 +865,14 @@ TEST(SystemPresetRefusesAFullThemeWithoutDiscardingWidgets) {
     CHECK(!l.SetSystemPreset(kThemeT,L"almanac"));
     CHECK(theme::Normalize(l.Edited(kThemeT))==before);
 }
+
+TEST(PlaylistEditingAndConfigurationReplacementPersistAndManualApplyDisablesRotation){
+ class Persistent : public FakeStores { public: Settings ReadSettings() const override {return ParseSettings(written.empty()?settings:written);} } stores;
+ app::Library library(stores);library.Reload();Playlist p;p.name=L"Daily";p.items={{L"default",0,127,0}};
+ CHECK(library.PutPlaylist(kThemeT,p)&&library.ActivatePlaylist(kThemeT)&&library.Save());
+ library.Reload();CHECK(library.settings().activePlaylist==kThemeT&&library.settings().playlists.count(kThemeT));
+ CHECK(library.Apply(L"default",L"")&&library.settings().activePlaylist.empty());
+ Settings replacement;replacement.autoUpdates=false;
+ CHECK(library.ReplaceSettings(replacement));CHECK(library.settings().playlists.empty()&&library.settings().theme==L"default");
+ CHECK(!library.PutPlaylist(L"bad",p));p.items[0].theme=kThemeU;CHECK(!library.PutPlaylist(kThemeT,p));
+}

@@ -2,11 +2,12 @@
 // settings: the name and a line about it on the left, the control on the right. A setting's
 // sub-settings follow it in the same card, indented.
 import { useEffect, useId, useState, type ReactNode } from 'react';
+import { checkUpdates } from '../updates';
 import { UacShield } from '../icons';
 import { Settings20Regular } from '@fluentui/react-icons';
 import { LANGUAGES, list, t, tn, type Key } from '../i18n';
 import { calm } from '../motion';
-import { layerUrl, send } from '../native';
+import { send } from '../native';
 import { DisplaySketch } from '../displays';
 import { displayName, global, openLink, perMonitor, placeOf, setLanguage, setState, switchOn, themeOf, useStore } from '../store';
 import { Button, cx, Select, Slider, Switch, type Choice } from '../ui/controls';
@@ -78,7 +79,6 @@ function Volume({ value, onDone, labelledBy }: { value: number; onDone: (v: numb
 export function SettingsPage() {
   const s = useStore();
   const set = s.lib!.settings, c = set.clock;
-  const current = s.lib!.themes.find(theme => theme.id === s.lib!.current);
   const several = s.env.monitors.length > 1;
   const others = list(s.env.others.filter(o => o.on).map(o => o.name));
   // Pointed out once: coming back to the page later does not do it again.
@@ -96,7 +96,7 @@ export function SettingsPage() {
         </div>
 
         {/* The switch for the whole program comes first. */}
-        <Group>
+        <Group title={t('settings.general')}>
           <Row title={t('settings.enable')} description={!s.env.on && others ? t('settings.enable.others', { names: others }) : t('settings.enable.detail')} anchor="switch">
             {() => (
               <>
@@ -111,15 +111,13 @@ export function SettingsPage() {
               {() => <Button size="sm" shield onClick={() => send('switch', { on: true })}>{t('library.turn_off_others', { names: others })}</Button>}
             </Row>
           )}
-        </Group>
-
-        <Group title={t('settings.general')}>
           <Row title={t('settings.silent_startup')}>
             {() => <Switch label={t('settings.silent_startup')} checked={set.silentStartup} onChange={v => global('silentStartup', v)} />}
           </Row>
           <Row title={t('settings.desktop_auto_exit')} description={t('settings.desktop_auto_exit.detail')}>
             {() => <Switch label={t('settings.desktop_auto_exit')} checked={set.desktopAutoExit} onChange={v => global('desktopAutoExit', v)} />}
           </Row>
+          <Row title={t('memory.title')} description={t('memory.detail')} />
           {/* Each language in its own name, so that it can be found from any of the others. */}
           <Row title={t('settings.language')}>
             {() => (
@@ -130,16 +128,6 @@ export function SettingsPage() {
         </Group>
 
         <Group title={t('settings.clock')}>
-          <Row title={t('ui.presets.style')} description={t('ui.presets.detail')}>
-            {() => <Select label={t('ui.presets.style')} value={current?.systemPreset || ''} disabled={!current || !!s.busy}
-              onChange={preset => preset && current && send('systemPreset', { theme: current.id, preset })}
-              options={[...(current?.systemPreset ? [] : [{value:'',label:t('ui.presets.custom')}]), ...choices([
-                ['clock','ui.presets.minimal'],['clocklarge','ui.presets.large'],['clockstack','ui.presets.stacked'],['almanac','ui.presets.almanac']
-              ])]} />}
-          </Row>
-          {current && <div className="system-preset-preview">
-            <img alt={t('ui.presets.preview')} src={layerUrl(current.id, current.revision, 900, s.tick, 420)} />
-          </div>}
           <Row title={t('settings.clock.hours')} description={t('settings.clock.hours.detail')}>
             {() => (
               <Select label={t('settings.clock.hours')} value={c.hours} onChange={v => global('clock.hours', v)}
@@ -248,6 +236,13 @@ export function SettingsPage() {
           </fieldset></details>
         </Group>
 
+        <Group title={t('maintenance.title')}>
+          <Row title={t('maintenance.backup')} description={t('maintenance.backup.detail')}>{() => <><Button size="sm" onClick={() => send('backupConfig')}>{t('maintenance.backup')}</Button><Button size="sm" onClick={() => send('openBackups')}>{t('maintenance.folder')}</Button></>}</Row>
+          <Row title={t('maintenance.json')} description={t('maintenance.json.detail')}>{() => <><Button size="sm" onClick={() => send('exportConfig')}>{t('maintenance.export')}</Button><Button size="sm" onClick={() => send('importConfig')}>{t('maintenance.import')}</Button></>}</Row>
+          <Row title={t('maintenance.diagnostics')} description={t('maintenance.diagnostics.detail')}>{() => <Button size="sm" onClick={() => send('diagnostics')}>{t('maintenance.diagnostics')}</Button>}</Row>
+          <Row title={t('updates.auto')} description={t('updates.auto.detail')}>{() => <Switch label={t('updates.auto')} checked={!!set.autoUpdates} onChange={v => global('autoUpdates',v)} />}</Row>
+          <Row title={t('updates.check')} description={s.update ? t(('updates.' + s.update.state) as Key, {version:s.update.version || ''}) : undefined}>{() => <><Button size="sm" disabled={s.update?.state === 'checking'} onClick={() => void checkUpdates()}>{t('updates.check')}</Button>{s.update?.state === 'available' && <Button size="sm" onClick={() => openLink('releases')}>{t('updates.download')}</Button>}</>}</Row>
+        </Group>
         <Group title={t('settings.system')}>
           <Row title={t('settings.logs')} description={t('settings.logs.detail')}>{() => <Button size="sm" onClick={() => send('logs')}>{t('settings.logs.open')}</Button>}</Row>
           <Row title={t('settings.uninstall')} description={t('settings.uninstall.detail')}>

@@ -6,6 +6,7 @@ import { UacShield } from '../icons';
 import { SceneFrames, WallpaperVideo } from '../media';
 import { layerUrl, send, thumbUrl } from '../native';
 import { motion } from '../preview';
+import { calm } from '../motion';
 import {
   applyFlow,
   copyFlow,
@@ -32,6 +33,7 @@ import { list, t as tr } from '../i18n';
 import type { ThemeEntry } from '../types';
 import { Button, cx, IconButton } from '../ui/controls';
 import { setLibraryTab, useSteam } from '../steam/state';
+import { Playlists } from './Playlists';
 import { WorkshopShelf } from '../steam/WorkshopShelf';
 
 const shapeVars = (id: string) => {
@@ -95,6 +97,7 @@ export function LibraryPage() {
               <h2 className="t-h">{tr('library.mine')}</h2>
             </div>
             {lib.themes.length === 0 && <div className="empty-state"><h3>{tr('ui.empty.themes')}</h3><p>{tr('ui.empty.themes.detail')}</p><Button onClick={() => importFlow()}>{tr('library.import')}</Button></div>}
+            <Playlists />
             <div className="grid">
               {lib.themes.map(t => <ThemeCard key={t.id} theme={t} />)}
             </div>
@@ -132,9 +135,9 @@ function WithWorkshop() {
       </div>
       <div role="tabpanel" id={'lib-panel-' + steam.libraryTab} aria-labelledby={'lib-tab-' + steam.libraryTab}>
         {steam.libraryTab === 'workshop' ? <WorkshopShelf /> : (
-          <div className="grid">
+          <><Playlists /><div className="grid">
             {s.lib!.themes.map(t => <ThemeCard key={t.id} theme={t} />)}
-          </div>
+          </div></>
         )}
       </div>
     </>
@@ -145,12 +148,12 @@ function WithWorkshop() {
 // components drawn alone, when the wallpaper moves and motion is wanted.
 export function ThemePicture({ t, width, playing }: { t: ThemeEntry; width: number; playing: boolean }) {
   const s = useStore();
-  const play = playing && motion() && moving(t);
+  const play = playing && !calm() && moving(t) && (t.wallpaperKind !== 'video' || motion());
   return (
     <>
       <img src={thumbUrl(t.id, t.revision, width, s.tick)} alt="" draggable={false} />
       {play && t.wallpaperKind === 'video' && <WallpaperVideo key={t.wallpaperRef} wallpaper={t.wallpaperRef} fit={t.fit} brightness={t.brightness} blur={t.blur} />}
-      {play && (t.wallpaperKind === 'scene' || t.wallpaperKind === 'web') && <SceneFrames theme={t.id} width={width} moving />}
+      {play && (t.wallpaperKind === 'scene' || t.wallpaperKind === 'web') && <SceneFrames theme={t.id} width={t.id === s.lib!.current ? Math.min(960, Math.round(640 * window.devicePixelRatio)) : width} moving />}
       {play && s.lib!.settings.components && <img src={layerUrl(t.id, t.revision, width, s.tick)} alt="" draggable={false} />}
     </>
   );

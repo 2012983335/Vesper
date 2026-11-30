@@ -267,6 +267,7 @@ std::wstring FillText(const std::wstring &text, const RegionalFormat &format, co
             out += Formatted(format.locale, t, use24 ? L"HH" : L"hh", false);
         }
         else if (name == L"time.minute") out += Formatted(format.locale, t, L"mm", false);
+        else if (name == L"time.second") out += Formatted(format.locale, t, L"ss", false);
         else if (name.rfind(L"lunar.", 0) == 0) out += LunarText(name, t);
         else if (name == L"calendar.date") out += Formatted(L"zh-CN", t, L"yyyy年M月d日 dddd", true);
         else if (!dated) continue;  // without a date, every part of one is empty
@@ -278,6 +279,11 @@ std::wstring FillText(const std::wstring &text, const RegionalFormat &format, co
                              true);
         else if (name == L"date.long") out += Formatted(format.locale, t, format.longDate, true);
         else if (name == L"weekday") out += Formatted(format.locale, t, L"dddd", true);
+        else if (name == L"month.number") out += Formatted(format.locale, t, L"MM", true);
+        else if (name == L"month.short") out += Formatted(format.locale, t, L"MMM", true);
+        else if (name == L"weekday.short") out += Formatted(format.locale, t, L"ddd", true);
+        else if (name == L"day.padded") out += Formatted(format.locale, t, L"dd", true);
+        else if (name == L"year.short") out += Formatted(format.locale, t, L"yy", true);
         else if (name == L"month") out += Formatted(format.locale, t, L"MMMM", true);
         else if (name == L"day") out += Formatted(format.locale, t, L"d", true);
         else if (name == L"year") out += Formatted(format.locale, t, L"yyyy", true);

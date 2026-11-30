@@ -66,6 +66,10 @@ public:
 
     // Writes settings.ini. False when it could not; the edits stay in memory.
     bool Save();
+    bool PutPlaylist(const std::wstring &id, const animelogon::Playlist &playlist);
+    bool RemovePlaylist(const std::wstring &id);
+    bool ActivatePlaylist(const std::wstring &id);
+    bool ReplaceSettings(const animelogon::Settings &settings);
 
     // --- the library -----------------------------------------------------------------------
     // Puts theme `id` on the logon screen. In per-monitor mode, `monitor` names one display,

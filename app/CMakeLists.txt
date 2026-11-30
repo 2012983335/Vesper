@@ -40,6 +40,7 @@ set(config_src ${PROJECT_SOURCE_DIR}/config/src)
 animelogon_add_executable(app WIN32 LOCALES
     OUTPUT_NAME vesper
     SOURCES
+        src/maintenance.cpp
         src/main.cpp
         src/agent.cpp
         src/arguments.cpp
@@ -60,6 +61,7 @@ animelogon_add_executable(app WIN32 LOCALES
         ${CMAKE_CURRENT_BINARY_DIR}/web.rc
         ${config_src}/commit.cpp
         ${config_src}/store.cpp
+        ${config_src}/rainmeter.cpp
         ${config_src}/staging.cpp
         ${config_src}/sceneimport.cpp
         ${config_src}/exporter.cpp

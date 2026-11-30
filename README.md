@@ -8,15 +8,17 @@ Vesper is a Windows animated lock-screen and wallpaper-widget manager. It combin
 
 ## Requirements and installation
 
-The current preview installer is for **Windows 10/11 x64**. Installation requires administrator permission and the Microsoft Edge WebView2 runtime. Windows N/KN editions are unsupported. ARM64 build targets remain in the source; this release does not include an ARM64 installer.
+The current installer is for **Windows 10/11 x64**. Installation requires administrator permission and the Microsoft Edge WebView2 runtime. Windows N/KN editions are unsupported. ARM64 build targets remain in the source; this release does not include an ARM64 installer.
 
 1. Download `Vesper-<version>-setup.exe` from [Releases](https://github.com/2012983335/Vesper/releases).
-2. Run the installer and complete its setup. Preview binaries are unsigned; a SHA256 file is supplied with the download.
+2. Run the installer and complete its setup. Binaries are unsigned; a SHA256 file is supplied with the download.
 3. Open Vesper, import a wallpaper and apply a theme. Press **Win+L** yourself to check the lock-screen result.
 
 Updates install over the existing version and preserve its settings and theme library. You can disable Vesper or uninstall it from Settings to restore the Windows lock-screen configuration.
 
 ## Features
+
+Current version: **1.0.1**. See [release notes](CHANGELOG.md).
 
 - Images and videos as lock-screen wallpapers; a built-in star-trail image theme.
 - Live web/Live2D rendering and Wallpaper Engine scene import.
@@ -26,6 +28,18 @@ Updates install over the existing version and preserve its settings and theme li
 - A wallpaper color sampler with an 8× pixel magnifier, HEX readout, keyboard adjustment and opacity preservation.
 - Startup options, resource release after unlocking, and a compact tray menu with recent themes.
 - Chinese/English UI, retained Traditional Chinese/Japanese translations, system light/dark styling and high-contrast support.
+
+## Playlists and maintenance
+
+Create multiple playlists under My themes and activate one. Rules include sequential/random per lock, intervals, time slots, weekdays/weekends and fixed Beijing-time periods: morning 06–12, noon 12–16, dusk 16–20 and night 20–06. Selection happens only at the next lock, never during an existing lock. Intervals start at the first lock after activation. Missing themes fall back to the manual theme.
+
+Settings provides local backups, JSON configuration import/export, diagnostic export and update checks. Backups contain settings, not wallpaper/theme/widget resources. Import first backs up the current configuration. Diagnostics contain version/system information, configuration and bounded log excerpts; nothing is uploaded automatically. Automatic update checks run at most daily when the management UI opens and do not install updates.
+
+After unlocking, Vesper releases its lock-screen renderer and media agent. Minimizing the management window stops live previews and suspends its WebView; closing it releases the UI while retaining the service.
+
+## Zhutix / Rainmeter components
+
+Use Edit → Add component to browse Zhutix and import INI, RMSKIN or ZIP skins. Extract RAR/7z files first. Compatible Time measures and String meters become editable native clock/date/text widgets and require no Rainmeter runtime. Common variables and includes within the skin directory are supported. Author/license metadata is retained when present. Images, shape meters, scripts, plugins, actions and fonts are not imported. Unsupported parts are skipped; skins without compatible clock/date content are rejected. Layout may need adjustment, and the original author's license still applies.
 
 ## Wallpaper sources
 
@@ -42,7 +56,7 @@ Web wallpapers run in a separate renderer. Author properties and supported in-wa
 
 ## Presets and editing
 
-Choose **Settings → System presets → Preset style** to change the current theme's clock/calendar design. The wallpaper and unrelated widgets are retained. Select **Edit** on the theme to move or resize a widget and adjust its appearance.
+Choose **Edit → Add component** on a theme to add clock designs, Traditional calendar, Calendar card, Compact lunar calendar, Inline clock, battery, media, countdown or spectrum widgets. Move, resize and adjust a selected component; hide or remove components you no longer need. Time format, the 24-hour toggle and date format remain in **Settings → Time and date**.
 
 The Traditional calendar shows the Gregorian date, lunar month/day, zodiac year, sexagenary year and a traditional solar-term verse. Lunar dates are calculated offline by Windows, including leap months and the Chinese New Year boundary. The verse is fixed text, not a live solar-term forecast or an auspicious-date service.
 

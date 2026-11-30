@@ -175,6 +175,7 @@ private:
     SYSTEMTIME shown_{};
     data::Snapshot data_;
     unsigned dataVersion_ = 0, dataShown_ = 0;
+    bool clockSeconds_ = false;
     bool everySecond_ = false;  // a text or bar follows a playback position
     std::vector<Audio> spectra_;
 

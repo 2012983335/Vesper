@@ -39,6 +39,8 @@ export type ImportKind = 'media' | 'project' | 'video' | 'picture' | 'package' |
 
 export type MonitorMode = 'duplicate' | 'span' | 'per-monitor';
 
+export interface PlaylistItem { theme: string; minute: number; days: number; period: number; }
+export interface Playlist { id: string; name: string; mode: string; minutes: number; items: PlaylistItem[]; }
 export interface Settings {
   theme: string;
   monitorMode: MonitorMode;
@@ -48,6 +50,9 @@ export interface Settings {
   otherDisplays: 'blur' | 'picture' | 'black';  // what the other displays show from the wake until sign-in
   media: boolean;
   tray: boolean;       // the icon in the system tray (app/src/tray.h)
+  autoUpdates?: boolean;
+  activePlaylist?: string;
+  playlists?: Playlist[];
   silentStartup: boolean;
   desktopAutoExit: boolean;
   trayRecent: number;  // how many recently used themes its menu offers
@@ -231,11 +236,13 @@ export interface ScreenRect {
   components: boolean;
 }
 
+export interface RainmeterSkin { index: number; name: string; author: string; source: string; partial: boolean; }
 export type FromNative =
   | ({ type: 'environment' } & Environment)
   | { type: 'state'; clock: string; library: Library; open: OpenTheme | null }
   | { type: 'preview'; rev: number; seq: number; width: number; height: number; layer: boolean; bounds: Bound[]; screens: ScreenRect[] }
   | { type: 'toast'; text: string }
+  | { type: 'rainmeter'; skins: RainmeterSkin[]; skipped: number }
   | { type: 'problem'; text: string }
   | { type: 'busy'; label: string | null; percent?: number }  // percent < 0: under way, how far not known
   | { type: 'added'; instance: string }

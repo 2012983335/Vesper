@@ -1,4 +1,5 @@
 #include "library.h"
+#include "animelogon/playlist.h"
 
 #include <windows.h>
 
@@ -235,7 +236,7 @@ const ThemeEntry *Library::Entry(const std::wstring &id) const {
     return nullptr;
 }
 
-std::wstring Library::Current() const { return Entry(set_.theme) ? set_.theme : std::wstring(kDefaultTheme); }
+std::wstring Library::Current() const {const auto selected=playlist::LastSelection(set_);if(!selected.empty()&&Entry(selected))return selected;return Entry(set_.theme)?set_.theme:std::wstring(kDefaultTheme);}
 
 theme::Theme Library::Own(const std::wstring &id) const {
     const auto it = owns_.find(id);
@@ -285,11 +286,22 @@ bool Library::LoadScene(const std::wstring &id, scene::Document *out) const {
 
 // --- the library -----------------------------------------------------------------------
 
+bool Library::PutPlaylist(const std::wstring &id,const Playlist &p) {
+    if(id.size()!=16||!IsThemeId(id)||!playlist::Valid(p)||(!set_.playlists.count(id)&&set_.playlists.size()>=32))return false;
+    for(const auto &i:p.items)if(!Entry(i.theme))return false;
+    auto old=set_;set_.playlists[id]=p;
+    if(ToUtf8(SerializeSettings(set_)).size()>kMaxSettingsBytes){set_=std::move(old);return false;}return true;
+}
+bool Library::RemovePlaylist(const std::wstring &id){if(!set_.playlists.erase(id))return false;if(set_.activePlaylist==id)set_.activePlaylist.clear();return true;}
+bool Library::ActivatePlaylist(const std::wstring &id){if(!id.empty()&&(!set_.playlists.count(id)||!playlist::Valid(set_.playlists.at(id))))return false;set_.activePlaylist=id;return true;}
+bool Library::ReplaceSettings(const Settings &settings){const auto old=set_;set_=settings;if(!Save()){set_=old;return false;}Reload();return true;}
+
 bool Library::Apply(const std::wstring &id, const std::wstring &monitor) {
     if (!Entry(id)) return false;
     const bool all = set_.monitorMode != MonitorMode::PerMonitor || monitor.empty() || monitor == L"all";
     if (!all && !IsTypedValueText(monitor)) return false;
     Used(id);
+    set_.activePlaylist.clear();
     if (all) {
         set_.theme = id;
         if (monitor == L"all") set_.screens.clear();
@@ -354,6 +366,9 @@ void Library::Move(const std::wstring &from, const std::wstring &to) {
         if (theme == from) theme = to;
     for (std::wstring &id : set_.recent)
         if (id == from) id = to;
+    for (auto &[id, playlist] : set_.playlists)
+        for (auto &item : playlist.items)
+            if (item.theme == from) item.theme = to;
     if (open_ == from) open_ = to;
     Touched(to);
 }
@@ -822,6 +837,8 @@ bool Library::SetGlobal(const std::wstring &key, const std::wstring &value) {
         else if (ok) Used(value), set_.screens[monitor] = value;
     } else if (key == L"tray") {
         ok = flag(&set_.tray);
+    } else if (key == L"autoUpdates") {
+        ok = flag(&set_.autoUpdates);
     } else if (key == L"silentStartup") {
         ok = flag(&set_.silentStartup);
         if (ok && set_.silentStartup) { set_.desktopAutoExit = false; set_.tray = true; }
@@ -923,6 +940,10 @@ void Library::WriteLibrary(json::Writer &w) const {
     w.Member(L"tray", set_.tray).Member(L"trayRecent", set_.trayRecent);
     w.Member(L"silentStartup", set_.silentStartup && !set_.desktopAutoExit);
     w.Member(L"desktopAutoExit", set_.desktopAutoExit);
+    w.Member(L"autoUpdates",set_.autoUpdates).Member(L"activePlaylist",set_.activePlaylist);
+    w.Key(L"playlists").BeginArray();
+    for(const auto &[id,p]:set_.playlists){w.BeginObject().Member(L"id",id).Member(L"name",p.name).Member(L"mode",p.mode).Member(L"minutes",p.minutes).Key(L"items").BeginArray();for(const auto &i:p.items)w.BeginObject().Member(L"theme",i.theme).Member(L"minute",i.minute).Member(L"days",i.days).Member(L"period",i.period).EndObject();w.EndArray().EndObject();}
+    w.EndArray();
     w.Key(L"clock").BeginObject();
     w.Member(L"hours", ToString(set_.clock.hours)).Member(L"ampm", set_.clock.ampm);
     w.Member(L"date", ToString(set_.clock.date)).Member(L"language", set_.clock.locale);

@@ -50,5 +50,4 @@ private:
     ULONGLONG agentAt_ = 0, nextTry_ = 0, settingsAt_ = 0, tickAt_ = 0;
     DWORD backoff_ = 0;
     bool media_ = true;  // settings.ini's `media`
-    bool desktopAutoExit_ = false;
 };

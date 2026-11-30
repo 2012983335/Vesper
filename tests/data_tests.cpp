@@ -304,7 +304,7 @@ TEST(ComponentsDrawBarsAndTestConditions) {
 }
 
 TEST(BuiltInComponentsComeWithTheProgram) {
-    CHECK(BuiltInComponents().size() == 8 && BuiltInComponents()[0] == kClockComponent);
+    CHECK(BuiltInComponents().size() == 11 && BuiltInComponents()[0] == kClockComponent);
     for (const std::wstring &id : BuiltInComponents()) {
         skin::Skin s;
         std::wstring why;
@@ -317,6 +317,11 @@ TEST(BuiltInComponentsComeWithTheProgram) {
     CHECK(BuiltInComponent(L"media", &media) && skin::SourcesOf(media) == std::vector{data::Source::Media});
     CHECK(BuiltInComponent(L"countdown", &countdown) && skin::SourcesOf(countdown) == std::vector{data::Source::Until});
     CHECK(countdown.Find(L"target") && countdown.Find(L"target")->kind == skin::SettingKind::Date);
+    skin::Skin datecard, lunar, compact;
+    CHECK(BuiltInComponent(L"datecard", &datecard) && skin::SourcesOf(datecard).empty());
+    CHECK(BuiltInComponent(L"lunarcompact", &lunar) && skin::SourcesOf(lunar).empty());
+    CHECK(BuiltInComponent(L"clockcompact", &compact) && skin::SourcesOf(compact).empty());
+    CHECK(datecard.Find(L"paper") && lunar.Find(L"color") && compact.Find(L"size"));
     CHECK(!IsBuiltInComponent(L"weather") && !IsComponentId(L"weather"));
     // They come first in the list, before anything imported.
     const auto list = ListComponents();

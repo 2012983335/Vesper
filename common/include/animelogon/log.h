@@ -2,12 +2,15 @@
 #pragma once
 
 #include <string>
+#include <windows.h>
 
 namespace animelogon::log {
 
 // Selects this process's log file. Lines written before Open go to the debugger only, and
 // so do a privileged process's lines while the file's directory is not trusted.
 void Open(const std::wstring &path);
+void RecordCrash(EXCEPTION_POINTERS *exception);
+void InstallCrashHandler();
 
 void Write(const wchar_t *format, ...);
 

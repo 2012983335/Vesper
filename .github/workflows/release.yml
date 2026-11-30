@@ -40,7 +40,7 @@ jobs:
           }
           $numbers = $Matches[1]
           $suffix = "$($Matches[2])"
-          $project = (Select-String -Path CMakeLists.txt -Pattern 'project\(AnimeLogon VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
+          $project = (Select-String -Path CMakeLists.txt -Pattern 'project\(Vesper VERSION (\d+\.\d+\.\d+)').Matches[0].Groups[1].Value
           if ($project -ne $numbers) { throw "Tag $env:TAG does not match version $project in CMakeLists.txt" }
           "VERSION=$numbers$suffix" >> $env:GITHUB_ENV
           "SUFFIX=$suffix" >> $env:GITHUB_ENV

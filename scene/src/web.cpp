@@ -75,16 +75,17 @@ std::wstring RunningWallpaperEngine() {
     CloseHandle(snapshot);return result;
 }
 bool ControlWallpaper(const std::wstring &exe,const std::wstring &command,const std::wstring &location,
-                      const std::wstring &project,int width,int height) {
+                      const std::wstring &project,int width,int height,bool background=false) {
     std::wstring args=L"\""+exe+L"\" -control "+command;
     if(command==L"openWallpaper")args+=L" -file \""+project+L"\" -playInWindow \""+location+L"\" -width "+std::to_wstring(width)+L" -height "+std::to_wstring(height)+L" -borderless";
     else if(command==L"applyProperties") {
-        std::wstring quoted=L"\"";size_t slashes=0;
-        for(wchar_t c:project){if(c==L'\\'){++slashes;continue;}if(c==L'"'){quoted.append(slashes*2+1,L'\\');quoted+=c;}else{quoted.append(slashes,L'\\');quoted+=c;}slashes=0;}
-        quoted.append(slashes*2,L'\\');quoted+=L'"';
-        args+=L" -location \""+location+L"\" -properties "+quoted;
+        // Wallpaper Engine parses the RAW delimiters directly from the command line.
+        args+=L" -location \""+location+L"\" -properties "+project;
     }
     else args+=L" -location \""+location+L"\"";
+    // WGC needs a monitor intersection; keep only a border pixel at the desktop edge.
+    if(command==L"openWallpaper" && background)
+        args+=L" -x "+std::to_wstring(GetSystemMetrics(SM_CXSCREEN)-1)+L" -y "+std::to_wstring(GetSystemMetrics(SM_CYSCREEN)-1);
     STARTUPINFOW startup{sizeof(startup)};startup.dwFlags=STARTF_USESHOWWINDOW;startup.wShowWindow=SW_HIDE;
     PROCESS_INFORMATION process{};
     const auto slash=exe.find_last_of(L"\\/");const std::wstring cwd=slash==std::wstring::npos?L"":exe.substr(0,slash);
@@ -247,6 +248,8 @@ struct Browser {
             auto factory=winrt::get_activation_factory<capture::GraphicsCaptureItem,IGraphicsCaptureItemInterop>();
             stage=L"window item";
             capture::GraphicsCaptureItem item{nullptr};winrt::check_hresult(factory->CreateForWindow(window,winrt::guid_of<capture::GraphicsCaptureItem>(),winrt::put_abi(item)));
+            const auto canvas=item.Size();
+            if(canvas.Width<=0 || canvas.Height<=0)return false;
             stage=L"graphics device";
             ComPtr<IDXGIDevice> dxgi;winrt::check_hresult(device.As(&dxgi));
             winrt::com_ptr<::IInspectable> inspectable;winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dxgi.Get(),inspectable.put()));
@@ -352,9 +355,10 @@ struct Browser {
         const BOOL made=CreateDirectoryW(profile.c_str(),&sa);if(sd)LocalFree(sd);if(!made){Fail(L"private web cache could not be created",HRESULT_FROM_WIN32(GetLastError()));return false;}
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         WNDCLASSW wc{};wc.lpfnWndProc=Proc;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"VesperWebRenderer";RegisterClassW(&wc);
-        // Capture windows remain visible to the compositor, outside every desktop display.
-        const int x=!configuring&&command->backgroundPreview?GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN)+64:0;
-        window=CreateWindowExW(!configuring?(command->backgroundPreview?WS_EX_TOOLWINDOW:WS_EX_APPWINDOW)|WS_EX_NOACTIVATE:0,wc.lpszClassName,configuring?L"Vesper Wallpaper Settings":L"Vesper Wallpaper Renderer",configuring?WS_OVERLAPPEDWINDOW:WS_POPUP,x,0,command->width,command->height,nullptr,nullptr,wc.hInstance,this);
+        // A border pixel keeps GPU composition alive without placing the wallpaper over the desktop.
+        const int x=!configuring&&command->backgroundPreview?GetSystemMetrics(SM_CXSCREEN)-1:0;
+        const int y=!configuring&&command->backgroundPreview?GetSystemMetrics(SM_CYSCREEN)-1:0;
+        window=CreateWindowExW(!configuring?WS_EX_APPWINDOW|WS_EX_NOACTIVATE:0,wc.lpszClassName,configuring?L"Vesper Wallpaper Settings":L"Vesper Wallpaper Renderer",configuring?WS_OVERLAPPEDWINDOW:WS_POPUP,x,y,command->width,command->height,nullptr,nullptr,wc.hInstance,this);
         if(!window){Fail(L"private web window could not be created");return false;}
         ShowWindow(window,configuring?SW_SHOW:SW_SHOWNOACTIVATE);UpdateWindow(window);SetTimer(window,1,16,nullptr);
         if(gpu&&!configuring)SetWindowPos(window,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
@@ -418,13 +422,18 @@ struct Browser {
         }
         const auto project=profile+L"\\engine\\project.json";
         engineLocation=L"Vesper Scene "+RandomHex(8);
-        if(!ControlWallpaper(engineExe,L"openWallpaper",engineLocation,project,(int)command->width,(int)command->height)){
+        if(!ControlWallpaper(engineExe,L"openWallpaper",engineLocation,project,(int)command->width,(int)command->height,command->backgroundPreview)){
             Fail(L"Wallpaper Engine could not open the scene window");return false;
         }
         for(ULONGLONG until=GetTickCount64()+20000;GetTickCount64()<until&&!command->stop;) {
             window=FindWindowW(nullptr,engineLocation.c_str());if(window)break;Sleep(50);
         }
         if(!window){Fail(L"Wallpaper Engine scene window did not appear");return false;}
+        if(command->backgroundPreview) {
+            const int x=GetSystemMetrics(SM_CXSCREEN)-1;
+            const int y=GetSystemMetrics(SM_CYSCREEN)-1;
+            SetWindowPos(window,HWND_BOTTOM,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE);
+        }
         if(const auto *file=scene::Find(files,L"engine/vesper-settings.json")) {
             json::Value state;
             if(json::Parse(FromUtf8(std::string_view((const char*)file->bytes.data(),file->bytes.size())),&state)&&state[L"properties"].IsObject()) {
@@ -438,6 +447,7 @@ struct Browser {
         SetTimer(controlWindow,1,16,nullptr);return true;
     }
     ~Browser() {
+        if(engine && window && IsWindow(window))PostMessageW(window,WM_CLOSE,0,0);
         if(captureStop)SetEvent(captureStop);
         if(captureThread.joinable())captureThread.join();
         if(captureSession)captureSession.Close();if(framePool)framePool.Close();
@@ -485,7 +495,7 @@ int wmain(int argc,wchar_t **argv) {
     const auto *data=(const uint8_t *)MapViewOfFile(handles[1],FILE_MAP_READ,0,0,command->inputBytes);if(!status||!data)return 3;
     const HRESULT com=RoInitialize(RO_INIT_SINGLETHREADED);int code=1;
     {
-        Browser browser;DWORD session=0;ProcessIdToSessionId(GetCurrentProcessId(),&session);browser.gpu=session!=0&&!command->backgroundPreview;browser.command=command;browser.status=status;std::wstring why;
+        Browser browser;DWORD session=0;ProcessIdToSessionId(GetCurrentProcessId(),&session);browser.gpu=session!=0;browser.command=command;browser.status=status;std::wstring why;
         if(!scene::Unpack(data,command->inputBytes,&browser.files,&why)){browser.Fail(why);return 4;}
         UnmapViewOfFile(data);
         const auto *xml=scene::Find(browser.files,L"scene.xml");

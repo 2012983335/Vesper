@@ -237,13 +237,56 @@ std::string AlmanacText() {
     </panel>)");
 }
 
+
+std::string DateCardText() {
+    return PresetText(L"日历卡片", LR"(
+    <number id="size" label="大小" default="6" min="2" max="12" step="0.1"/>
+    <font id="font" label="字体" default="Segoe UI Variable"/>
+    <color id="color" label="颜色" default="#FFFFFF"/>
+    <color id="paper" label="底板颜色" default="#242933"/>)", LR"(
+    <panel anchor="$position" align="center" size="$size" margin="7">
+      <line><text value="{year} · {month}" font="$font" color="$color" size="0.3"/></line>
+      <line gap="0.25"><text value="{day}" font="$font" color="$color" size="1.4" weight="bold" figures="tabular"/></line>
+      <line gap="0.2"><text value="{weekday}" font="$font" color="$color" size="0.3"/></line>
+      <backdrop shape="plate" color="$paper" opacity="0.85" radius="0.7" padding-x="0.9" padding-y="0.6"/>
+    </panel>)");
+}
+
+std::string LunarCompactText() {
+    return PresetText(L"简约农历", LR"(
+    <number id="size" label="大小" default="3" min="1.5" max="8" step="0.1"/>
+    <font id="font" label="字体" default="SimSun"/>
+    <color id="color" label="颜色" default="#FFFFFF"/>)", LR"(
+    <panel anchor="$position" align="center" size="$size" margin="7" when="lunar.date">
+      <line><text value="{lunar.year} · {lunar.zodiac}" font="$font" color="$color" size="0.6"/></line>
+      <line gap="0.35"><text value="{lunar.date}" font="$font" color="$color" size="1.4"/></line>
+      <line gap="0.35"><text value="{calendar.date}" font="$font" color="$color" size="0.55"/></line>
+      <shadow blur="0.08" opacity="0.4" y="0.02"/>
+    </panel>)");
+}
+
+std::string CompactClockText() {
+    return PresetText(L"横排时钟", LR"(
+    <number id="size" label="大小" default="4" min="2" max="12" step="0.1"/>
+    <font id="font" label="字体" default="Segoe UI Variable"/>
+    <color id="color" label="颜色" default="#FFFFFF"/>)", LR"(
+    <panel anchor="$position" size="$size" margin="6">
+      <line>
+        <text value="{time}" font="$font" color="$color" weight="semibold" figures="tabular"/>
+        <text value="{date}" font="$font" color="$color" size="0.38" space="0.8"/>
+      </line>
+      <shadow blur="0.08" opacity="0.4" y="0.02"/>
+    </panel>)");
+}
+
 struct BuiltIn {
     const wchar_t *id;
     std::string (*text)();
 };
 const BuiltIn kBuiltIns[] = {
     {L"battery", BatteryText}, {L"media", MediaText}, {L"countdown", CountdownText}, {L"spectrum", SpectrumText},
-    {L"clocklarge", LargeClockText}, {L"clockstack", StackedClockText}, {L"almanac", AlmanacText}};
+    {L"clocklarge", LargeClockText}, {L"clockstack", StackedClockText}, {L"almanac", AlmanacText},
+    {L"datecard", DateCardText}, {L"lunarcompact", LunarCompactText}, {L"clockcompact", CompactClockText}};
 
 bool IsHexId(const std::wstring &id) {
     if (id.size() != 16) return false;

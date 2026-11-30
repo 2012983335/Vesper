@@ -155,6 +155,13 @@ void Open(const std::wstring &path) {
     ReleaseSRWLockExclusive(&g_lock);
 }
 
+void RecordCrash(EXCEPTION_POINTERS *e) {
+    const auto *r=e?e->ExceptionRecord:nullptr;
+    TryWrite(L"CRASH: exception=0x%08lX address=%p thread=%lu",r?r->ExceptionCode:0,r?r->ExceptionAddress:nullptr,GetCurrentThreadId());
+}
+namespace { LONG WINAPI Crash(EXCEPTION_POINTERS *e){RecordCrash(e);return EXCEPTION_EXECUTE_HANDLER;} }
+void InstallCrashHandler(){SetErrorMode(GetErrorMode()|SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);SetUnhandledExceptionFilter(Crash);}
+
 void Write(const wchar_t *format, ...) {
     va_list args;
     va_start(args, format);

@@ -69,7 +69,7 @@ struct Host::State {
     std::vector<std::array<float,4>> bounds;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
-    ComPtr<ID3D11Texture2D> shared, copy, video;
+    ComPtr<ID3D11Texture2D> shared, copy, video, readback;
     ComPtr<IDXGIKeyedMutex> mutex, videoMutex;
     ComPtr<ID3D11ShaderResourceView> view;
     ~State() {
@@ -332,14 +332,13 @@ bool Host::Normalized(Files *files, std::wstring *why) const {
 std::vector<uint8_t> Host::Bitmap(std::wstring *why) const {
     if (!s_ || !s_->received) { Fail(why, L"no scene frame"); return {}; }
     D3D11_TEXTURE2D_DESC d{}; s_->copy->GetDesc(&d); d.BindFlags = 0; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    ComPtr<ID3D11Texture2D> t;
-    if (FAILED(s_->device->CreateTexture2D(&d, nullptr, &t))) return {};
-    s_->context->CopyResource(t.Get(), s_->copy.Get());
+    if (!s_->readback && FAILED(s_->device->CreateTexture2D(&d, nullptr, &s_->readback))) return {};
+    s_->context->CopyResource(s_->readback.Get(), s_->copy.Get());
     D3D11_MAPPED_SUBRESOURCE m{};
-    if (FAILED(s_->context->Map(t.Get(), 0, D3D11_MAP_READ, 0, &m))) return {};
+    if (FAILED(s_->context->Map(s_->readback.Get(), 0, D3D11_MAP_READ, 0, &m))) return {};
     std::vector<uint8_t> pixels((size_t)s_->width * s_->height * 4);
     for (int y = 0; y < s_->height; ++y) memcpy(pixels.data() + (size_t)y * s_->width * 4, (uint8_t *)m.pData + (size_t)y * m.RowPitch, (size_t)s_->width * 4);
-    s_->context->Unmap(t.Get(), 0);
+    s_->context->Unmap(s_->readback.Get(), 0);
     return bitmap::Build(s_->width, s_->height, pixels.data(), pixels.size());
 }
 float Host::Milliseconds() const { return s_ ? s_->status->milliseconds : 0; }

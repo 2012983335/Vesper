@@ -137,6 +137,12 @@ Names a text's `value` can hold in braces (`text`), a bar's `value` (`fraction`)
 | `time` | text | — | The time in the regional format, in 12 or 24 hours as Vesper's clock settings say, without the AM/PM marker. |
 | `time.hour` | text | — | The hour, padded to two digits, following the clock's 12/24-hour setting. |
 | `time.minute` | text | — | The minute, padded to two digits. |
+| `time.second` | text | — | The second, padded to two digits; a native component using it refreshes every second. |
+| `month.number` | text | — | The month as two digits, using the clock's date visibility. |
+| `month.short` | text | — | The abbreviated month name in the clock's language. |
+| `weekday.short` | text | — | The abbreviated weekday name in the clock's language. |
+| `day.padded` | text | — | The day of the month, padded to two digits. |
+| `year.short` | text | — | The last two digits of the year. |
 | `lunar.date` | text | — | The traditional Chinese lunar month and day, including leap months; calculated offline by Windows. |
 | `lunar.year` | text | — | The lunar year's heavenly stem and earthly branch, changing at Chinese New Year. |
 | `lunar.zodiac` | text | — | The lunar year's Chinese zodiac animal. |

@@ -5,6 +5,8 @@
 #include <cstring>
 
 #include "animelogon/i18n.h"
+#include "animelogon/log.h"
+#include "rainmeter.h"
 #include "animelogon/background.h"
 #include "animelogon/others.h"
 #include "animelogon/paths.h"
@@ -283,6 +285,18 @@ TEST(StringsFallBackToSimplifiedChineseAndFillTheirPlaces) {
 }
 
 int main(int argc, char **argv) {
+    if(argc==4 && !std::strcmp(argv[1],"--rainmeter-probe")){
+        const auto scratch=FromUtf8(argv[3]);paths::CreateDirectories(scratch);
+        const auto result=rainmeter::Read(FromUtf8(argv[2]),scratch);
+        for(const auto &component:result.components){
+            const auto path=scratch+L"\\converted.xml";HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if(file!=INVALID_HANDLE_VALUE){DWORD written=0;WriteFile(file,component.xml.data(),(DWORD)component.xml.size(),&written,nullptr);CloseHandle(file);}
+            std::printf("converted: %s\n",ToUtf8(component.name).c_str());
+        }
+        if(result.components.empty())std::printf("rejected: %s\n",ToUtf8(result.error.empty()?(result.rejected.empty()?L"no clock":result.rejected.front()):result.error).c_str());
+        return result.components.empty()?3:0;
+    }
+    if(argc==3 && !std::strcmp(argv[1],"--crash-probe")){log::Open(FromUtf8(argv[2]));log::InstallCrashHandler();RaiseException(0xE0000099,EXCEPTION_NONCONTINUABLE,0,nullptr);return 2;}
     // --dump-background <file>: writes the PNG, for looking at it.
     if (argc == 3 && !std::strcmp(argv[1], "--dump-background")) {
         const std::vector<uint8_t> png = background::Render();

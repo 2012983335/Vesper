@@ -317,12 +317,14 @@ void SkinView::Set(const skin::Resolved &skin, const ClockStyle &style, const Re
     style_ = style;
     format_ = FormatFor(format, style.locale);
     everySecond_ = false;
+    clockSeconds_ = false;
     spectra_.clear();
     for (size_t p = 0; p < skin_.panels.size(); ++p)
         for (size_t l = 0; l < skin_.panels[p].lines.size(); ++l) {
             const skin::Line &line = skin_.panels[p].lines[l];
             for (size_t t = 0; t < line.texts.size(); ++t) {
                 everySecond_ = everySecond_ || FollowsPlayback(line.texts[t].value);
+                clockSeconds_ = clockSeconds_ || line.texts[t].value.find(L"{time.second}") != std::wstring::npos;
                 if (line.texts[t].spectrum) spectra_.push_back({p, l, t, {}});
             }
         }
@@ -363,7 +365,7 @@ bool SkinView::Tick() {
 }
 
 bool SkinView::Tick(const SYSTEMTIME &now, uint64_t utc) {
-    const bool playing = everySecond_ && data_.media.state == data::MediaState::Playing;
+    const bool playing = clockSeconds_ || (everySecond_ && data_.media.state == data::MediaState::Playing);
     if (!words_.empty() && dataShown_ == dataVersion_ && now.wMinute == shown_.wMinute && now.wHour == shown_.wHour &&
         now.wDay == shown_.wDay && now.wMonth == shown_.wMonth && now.wYear == shown_.wYear &&
         (!playing || now.wSecond == shown_.wSecond))

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "WebView2.h"
+#include "rainmeter.h"
 
 #include "animelogon/monitors.h"
 #include "staging.h"
@@ -116,7 +117,11 @@ private:
     void FindWorkshop();
     void FoundWorkshop();
     void ImportWorkshop(const json::Value &ids, bool wallpaper);
-    void ImportComponent(bool add);
+    void ImportComponent(bool add, const std::wstring &source = L"");
+    void ImportRainmeter();
+    void ClearRainmeter();
+    std::wstring rainmeterDir_;
+    std::vector<rainmeter::Component> rainmeterSkins_;
     void NewTheme(const std::wstring &name, const std::wstring &wallpaper);
     void CopyTheme(const std::wstring &id, const std::wstring &name);
     void RenameTheme(const std::wstring &id, const std::wstring &name);

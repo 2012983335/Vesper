@@ -108,6 +108,13 @@ struct ThemeOverrides {
 
 // Every global key has a value; a key that is missing or malformed in the file keeps the
 // default given here.
+struct PlaylistItem { std::wstring theme; int minute = 0, days = 127, period = 0; };
+struct Playlist {
+    std::wstring name = L"Playlist", mode = L"lock-order";
+    int minutes = 30;
+    std::vector<PlaylistItem> items;
+};
+
 struct Settings {
     // --- Global --------------------------------------------------------------------------
     std::wstring theme = L"default";  // `theme`: a theme id, or the built-in "default"
@@ -127,6 +134,9 @@ struct Settings {
     AudioSettings audio;
     // `tray`: whether Vesper shows its icon in the notification area while someone is signed in.
     bool tray = true;
+    bool autoUpdates = true;
+    std::wstring activePlaylist;
+    std::map<std::wstring, Playlist> playlists;
     bool silentStartup = false;
     bool desktopAutoExit = false;  // `desktop_auto_exit`: tray and media agent do not stay on the desktop
     int trayRecent = kTrayRecent;  // `tray_recent`: how many recent themes the icon's menu offers

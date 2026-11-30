@@ -46,6 +46,7 @@
 #include "otherdisplays.h"
 #include "overlayexit.h"
 #include "parkedplan.h"
+#include "animelogon/playlist.h"
 #include "plan.h"
 #include "player.h"
 #include "presenter.h"
@@ -56,6 +57,7 @@
 #include "watchdog.h"
 
 namespace {
+std::wstring g_playlistTheme;
 
 constexpr wchar_t kWindowClass[] = L"VesperOverlay";
 constexpr int kRescueHotkeyId = 0xA10E;  // Ctrl+Alt+F11
@@ -374,6 +376,7 @@ bool WaitForLogonScreen(Presenter &presenter, Scenes &scenes, bool *dismissed) {
 
         // A shutdown that was cancelled leaves somebody at their unlocked desktop.
         const bool atDesktop = !secure && s.console && s.signedIn && !s.locked && !g_overlay.lockNotified;
+        if(atDesktop){scenes.End();return false;}
         bool goingDown = GoingDown();
         if (cancel.Update(goingDown, atDesktop, GetTickCount64())) {
             ALOG(L"shutdown: somebody has been at an unlocked desktop for %llu s -- the shutdown was cancelled",
@@ -510,6 +513,7 @@ LiveEnd GoLiveOnce(Presenter &presenter, Scenes &scenes, const Options &opt, HIN
     // the video, the image, component.xml -- before the SYSTEM decoder or reader touches it.
     std::wstring why;
     animelogon::Settings settings = animelogon::LoadSettings(false, &why);
+    if(!g_playlistTheme.empty() && !settings.activePlaylist.empty())settings.theme=g_playlistTheme;
     if (!why.empty()) ALOG(L"settings: %s -- using defaults", why.c_str());
 
     plan::Plan plan = plan::Build(settings, animelogon::EnumerateMonitors(), animelogon::DiskStore());
@@ -957,7 +961,8 @@ LiveEnd GoLiveOnce(Presenter &presenter, Scenes &scenes, const Options &opt, HIN
         const ULONGLONG began = GetTickCount64();
         Beat();
         std::wstring why;
-        const animelogon::Settings fresh = animelogon::LoadSettings(false, &why);
+        animelogon::Settings fresh = animelogon::LoadSettings(false, &why);
+        if(!g_playlistTheme.empty() && !fresh.activePlaylist.empty())fresh.theme=g_playlistTheme;
         plan::Plan next = plan::Build(fresh, animelogon::EnumerateMonitors(), animelogon::DiskStore());
         madeFor = displaylayout::Current();
         if (next.displays.empty()) return Relaid::NoDisplays;
@@ -1403,6 +1408,7 @@ void StartWatchdog() {
 // the exit code, so the launcher's log says what happened; the launcher counts any such ending
 // as dismissed (overlayexit.h).
 LONG WINAPI EndAtOnce(EXCEPTION_POINTERS *e) {
+    animelogon::log::RecordCrash(e);
     const DWORD code = e && e->ExceptionRecord ? e->ExceptionRecord->ExceptionCode : overlayexit::kDismissed;
     TerminateProcess(GetCurrentProcess(), code);
     return EXCEPTION_EXECUTE_HANDLER;
@@ -1484,6 +1490,7 @@ int wmain(int argc, wchar_t **argv) {
     for (;;) {
         if (!opt.windowed && !opt.now && !WaitForLogonScreen(presenter, scenes, &dismissed)) break;
 
+        if(!opt.windowed && !opt.now)g_playlistTheme=animelogon::playlist::NextLock(animelogon::LoadSettings(false));
         LiveEnd end = GoLiveOnce(presenter, scenes, opt, wc.hInstance);
         while (end == LiveEnd::Rebuild) {
             Sleep(300);  // let the mode change settle

@@ -67,6 +67,8 @@ function One({ d }: { d: DialogState }) {
       return <WallpaperDialog d={d} />;
     case 'addComponent':
       return <AddComponentDialog d={d} />;
+    case 'rainmeter':
+      return <RainmeterDialog d={d} />;
     case 'copyComponents':
       return <CopyComponentsDialog d={d} />;
     case 'workshop':
@@ -226,6 +228,24 @@ function WallpaperDialog({ d }: { d: Extract<DialogState, { kind: 'wallpaper' }>
   );
 }
 
+function RainmeterDialog({d}: {d: Extract<DialogState,{kind:'rainmeter'}>}) {
+  const [selected,setSelected] = useState(d.skins[0]?.index ?? 0);
+  useEffect(() => () => send('cancelRainmeter'), []);
+  return <Frame d={d} title={tr('rainmeter.choose')} wide actions={<>
+    <Button onClick={() => closeDialog(d.id)}>{tr('button.cancel')}</Button>
+    <Button variant="primary" shield onClick={() => {send('finishRainmeter',{index:selected});closeDialog(d.id);}}>{tr('rainmeter.convert')}</Button>
+  </>}>
+    <div className="dlg-stack"><p>{tr('rainmeter.scope')}</p>
+      <div className="choices">{d.skins.map(skin=><button type="button" key={skin.index} className={cx('choice',selected===skin.index&&'selected')} aria-pressed={selected===skin.index} onClick={()=>setSelected(skin.index)}>
+        <strong>{skin.name}</strong><span className="t-cap3 ellipsis" title={skin.source}>{skin.source}</span>
+        {!!skin.author&&<span className="t-cap3">{skin.author}</span>}
+        {skin.partial&&<span className="t-cap3">{tr('rainmeter.partial')}</span>}
+      </button>)}</div>
+      {d.skipped>0&&<p className="t-cap3">{tr('rainmeter.skipped',{count:String(d.skipped)})}</p>}
+    </div>
+  </Frame>;
+}
+
 function AddComponentDialog({ d }: { d: Extract<DialogState, { kind: 'addComponent' }> }) {
   const s = useStore();
   const add = (component: string) => {
@@ -242,6 +262,10 @@ function AddComponentDialog({ d }: { d: Extract<DialogState, { kind: 'addCompone
               <span className="t-cap3 ellipsis">{c.builtIn ? tr('dialog.add.builtin') : c.author ? tr('inspector.by', { author: c.author }) : tr('dialog.add.imported')}</span>
             </button>
           ))}
+          <button type="button" className="choice" disabled={!!s.busy} onClick={() => { closeDialog(d.id); send('importRainmeter'); }}>
+            <span>{tr('rainmeter.import')}</span><span className="t-cap3">{tr('rainmeter.formats')}</span>
+          </button>
+          <Button variant="ghost" onClick={() => send('link',{to:'rainmeter'})}>{tr('rainmeter.browse')}</Button>
           {/* A file dialog, then the administrator's approval to install the component. */}
           <button type="button" className="choice" disabled={!!s.busy} onClick={() => { closeDialog(d.id); send('importComponent', { add: true }); }}>
             <span className="shielded"><UacShield />{tr('dialog.import_file')}</span>

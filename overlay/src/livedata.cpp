@@ -108,7 +108,6 @@ void LiveData::Tick(DWORD consoleSession) {
         settingsAt_ = now;
         const Settings settings = LoadSettings(false);
         const bool media = settings.media;
-        desktopAutoExit_ = settings.desktopAutoExit;
         if (media != media_) ALOG(L"live: what is playing is %s", media ? L"shown again" : L"no longer shown");
         media_ = media;
     }
@@ -132,7 +131,7 @@ void LiveData::Tick(DWORD consoleSession) {
         nextTry_ = now + (backoff_ > kRestartMs ? backoff_ : kRestartMs);
         Forget(L"the agent ended");
     }
-    const bool onDesktop = desktopAutoExit_ && !screen::ReadSession(consoleSession).locked;
+    const bool onDesktop = !screen::ReadSession(consoleSession).locked;
     const bool want = signedIn && media_ && !onDesktop && !sid.empty() && logonGuard_.CanStart(logon);
     bool sameUser = false;
     {
@@ -146,7 +145,7 @@ void LiveData::Tick(DWORD consoleSession) {
     }
     if (!want && allowed_ != kNoSession)
         Forget(!signedIn ? L"nobody is signed in at the console" :
-               onDesktop ? L"desktop_auto_exit: the desktop is unlocked" : L"settings.ini says media = false");
+               onDesktop ? L"desktop is unlocked: media agent released" : L"settings.ini says media = false");
 
     if (want && !agent_ && now >= nextTry_) {
         {

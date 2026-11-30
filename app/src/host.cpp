@@ -1,4 +1,5 @@
 #include "host.h"
+#include "maintenance.h"
 #include "sceneimport.h"
 
 #include <commctrl.h>
@@ -373,6 +374,7 @@ void Host::DisplaysChanged() {
 Host::Host() : library_(DiskStores()), pictures_(library_) { monitors_ = Displays(); }
 
 Host::~Host() {
+    ClearRainmeter();
     if(wallpaperConfigProcess_)TerminateProcess(wallpaperConfigProcess_,1);
     if (worker_.joinable()) {
         // Closed during an import: the worker stops, and what it staged goes with it.
@@ -500,6 +502,8 @@ LRESULT Host::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_SIZE:
         if (wp == SIZE_MINIMIZED) scenePreviews_.clear();
+        if(controller_)controller_->put_IsVisible(wp!=SIZE_MINIMIZED);
+        if(view_){Microsoft::WRL::ComPtr<ICoreWebView2_3> suspend;if(SUCCEEDED(view_.As(&suspend))){if(wp==SIZE_MINIMIZED)suspend->TrySuspend(Callback<ICoreWebView2TrySuspendCompletedHandler>([window=hwnd_,suspend](HRESULT,BOOL){if(IsWindow(window)&&!IsIconic(window))suspend->Resume();return S_OK;}).Get());else suspend->Resume();}}
         Fit();
         return 0;
     case WM_TIMER:
@@ -821,7 +825,7 @@ void Host::SendEnvironment() {
         for (const others::Program &p : others::Installed())
             w.BeginObject().Member(L"name", p.name).Member(L"on", p.on).EndObject();
     w.EndArray();
-    w.Member(L"version", L"" ANIMELOGON_VERSION);
+    w.Member(L"version", L"" ANIMELOGON_FILE_VERSION);
     // The language the page is shown in, and whether the person chose it or it follows Windows.
     w.Member(L"lang", i18n::Tag(i18n::Current())).Member(L"langChoice", i18n::UserChoice());
     // Who the sign-in screen would greet, for the lock-screen preview.
@@ -1018,8 +1022,7 @@ bool Host::SceneFrame(const std::wstring &id, UINT width, UINT height, double ti
     SYSTEMTIME local{}; GetLocalTime(&local);
     input.day=(local.wHour*3600.f+local.wMinute*60.f+local.wSecond)/86400.f;
     const auto battery=data::ReadBattery(); input.battery=battery.percent < 0 ? -1.f : battery.percent/100.f;
-    bool mediaReady=false; data::Snapshot snapshot; snapshot.media=previewMedia_.Get(library_.settings().media,&mediaReady);
-    if (!mediaReady) return false;
+    bool mediaReady=false; data::Snapshot snapshot; if(!wallpaper.sceneCapture)snapshot.media=previewMedia_.Get(library_.settings().media,&mediaReady);
     input.playing=(float)snapshot.media.state; data::Context context; context.snapshot=&snapshot;
     FILETIME utc{}; GetSystemTimeAsFileTime(&utc); context.now=((uint64_t)utc.dwHighDateTime<<32)|utc.dwLowDateTime;
     double progress=0; data::FractionOf(L"media.progress",context,&progress); input.progress=(float)progress;
@@ -1303,6 +1306,37 @@ void Host::OnMessage(const json::Value &m) {
         return;
     }
     const std::wstring op = m[L"op"].Str();
+    if(op==L"importRainmeter"){ImportRainmeter();return;}
+    if(op==L"cancelRainmeter"){ClearRainmeter();return;}
+    if(op==L"finishRainmeter"){
+        const double index=m[L"index"].Num(-1);if(!std::isfinite(index)||index<0||index>=rainmeterSkins_.size()||std::floor(index)!=index)return;
+        const auto path=rainmeterDir_+L"\\converted.xml";
+        if(WriteBytes(path,rainmeterSkins_[(size_t)index].xml))ImportComponent(true,path);else Problem(i18n::Tr("maintenance.failed"));
+        ClearRainmeter();return;
+    }
+    if(op==L"savePlaylist") {
+        Playlist p;p.name=m[L"name"].Str();p.mode=m[L"mode"].Str();p.minutes=(int)m[L"minutes"].Num(30);
+        if(!m[L"items"].IsArray()||m[L"items"].size()>256){Problem(i18n::Tr("playlist.invalid"));return;}
+        for(const auto &v:m[L"items"].Items())p.items.push_back({v[L"theme"].Str(),(int)v[L"minute"].Num(),(int)v[L"days"].Num(127),(int)v[L"period"].Num()});
+        const auto id=m[L"id"].Str().empty()?RandomHex(8):m[L"id"].Str();
+        if(!library_.PutPlaylist(id,p)||!Save())Problem(i18n::Tr("playlist.invalid"));else Toast(i18n::Tr("playlist.saved"));SendState();return;
+    }
+    if(op==L"removePlaylist"||op==L"activatePlaylist") {
+        const bool ok=op==L"removePlaylist"?library_.RemovePlaylist(m[L"id"].Str()):library_.ActivatePlaylist(m[L"id"].Str());
+        if(!ok||!Save())Problem(i18n::Tr("playlist.invalid"));SendState();return;
+    }
+    if(op==L"backupConfig") {const auto path=maintenance::Backup(library_.settings());if(path.empty())Problem(i18n::Tr("maintenance.failed"));else Toast(i18n::Tr("maintenance.backed"));return;}
+    if(op==L"openBackups") {paths::CreateDirectories(maintenance::BackupDir());ShellExecuteW(hwnd_,L"open",maintenance::BackupDir().c_str(),nullptr,nullptr,SW_SHOWNORMAL);return;}
+    if(op==L"exportConfig"||op==L"importConfig"||op==L"diagnostics") {
+        if(RefuseWhileBusy())return;
+        const bool save=op!=L"importConfig";const auto path=PickFile(hwnd_,L"JSON (*.json)\0*.json\0\0",L"json",save,save?(op==L"diagnostics"?L"Vesper-diagnostics.json":L"Vesper-settings.json"):L"");if(path.empty())return;
+        if(save){if(!maintenance::SaveText(path,op==L"diagnostics"?maintenance::Diagnostics(library_.settings()):maintenance::ConfigJson(library_.settings())))Problem(i18n::Tr("maintenance.failed"));else Toast(i18n::Tr("maintenance.exported"));}
+        else {std::vector<uint8_t> bytes;Settings imported;
+            if(!secure::ReadFileBytes(path,&bytes,kMaxSettingsBytes*4)||!maintenance::ParseConfig(FromUtf8(std::string_view((const char*)bytes.data(),bytes.size())),&imported)){Problem(i18n::Tr("maintenance.invalid"));return;}
+            if(maintenance::Backup(library_.settings()).empty()||!library_.ReplaceSettings(imported)){Problem(i18n::Tr("maintenance.failed"));return;}
+            scenePreviews_.clear();RenderPreview();SendState();Toast(i18n::Tr("maintenance.restored"));
+        }return;
+    }
     if (op.rfind(L"steam", 0) == 0 && OnSteamMessage(op, m)) return;
     const int seq = (int)m[L"seq"].Num();
     const int gesture = (int)m[L"gesture"].Num();
@@ -1486,6 +1520,7 @@ void Host::OnMessage(const json::Value &m) {
         if (to == L"hoshino") target = L"https://steamcommunity.com/sharedfiles/filedetails/?id=3648485555";
         else if (to == L"home") target = project;
         else if (to == L"issues") target = project + L"/issues";
+        else if (to == L"rainmeter") target = L"https://zhutix.com/tag/rainmeter/";
         else if (to == L"bilibili") target = L"https://space.bilibili.com/43259549";
         else if (to == L"releases") target = project + L"/releases";
         else if (to == L"license")
@@ -1835,9 +1870,42 @@ void Host::ImportWorkshop(const json::Value &ids, bool wallpaper) {
     StartImport(std::move(jobs), wallpaper);
 }
 
-void Host::ImportComponent(bool add) {
+void Host::ClearRainmeter() {
+    rainmeterSkins_.clear();
+    if(!rainmeterDir_.empty())secure::RemoveTree(rainmeterDir_);
+    rainmeterDir_.clear();
+}
+
+void Host::ImportRainmeter() {
+    if(RefuseWhileBusy())return;
+    const auto path=PickFile(hwnd_,L"Rainmeter (*.ini;*.rmskin;*.zip)\0*.ini;*.rmskin;*.zip\0\0",nullptr,false,L"");
+    if(path.empty())return;
+    ClearRainmeter();rainmeterDir_=staging::NewImportDir();
+    if(rainmeterDir_.empty()){Problem(i18n::Tr("maintenance.failed"));return;}
+    importing_=true;cancel_=false;Busy(i18n::Tr("rainmeter.reading"),-1);
+    auto result=rainmeter::Read(path,rainmeterDir_,[this]{
+        MSG message{};
+        while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
+            if(message.message==WM_QUIT){PostQuitMessage((int)message.wParam);return false;}
+            TranslateMessage(&message);DispatchMessageW(&message);
+        }
+        return !cancel_&&IsWindow(hwnd_);
+    });
+    importing_=false;Busy(L"",0);
+    if(cancel_||!IsWindow(hwnd_)){ClearRainmeter();return;}
+    if(result.components.empty()){
+        const auto why=!result.error.empty()?result.error:result.rejected.empty()?L"No compatible clock/date text":result.rejected.front();
+        ClearRainmeter();Problem(i18n::Tr("rainmeter.failed",{{L"why",why}}));return;
+    }
+    rainmeterSkins_=std::move(result.components);
+    json::Writer w;w.BeginObject().Member(L"type",L"rainmeter").Member(L"skipped",(int)result.rejected.size()).Key(L"skins").BeginArray();
+    for(size_t i=0;i<rainmeterSkins_.size();++i){const auto &skin=rainmeterSkins_[i];w.BeginObject().Member(L"index",(int)i).Member(L"name",skin.name).Member(L"author",skin.author).Member(L"source",skin.source).Member(L"partial",!skin.note.empty()).EndObject();}
+    w.EndArray().EndObject();Send(w);
+}
+
+void Host::ImportComponent(bool add, const std::wstring &source) {
     if (RefuseWhileBusy()) return;
-    const std::wstring path = PickFile(hwnd_, Filters({{i18n::Tr("filter.components"), L"*.xml"}, {i18n::Tr("filter.all"), L"*.*"}}).c_str(), L"xml", false, L"");
+    const std::wstring path = source.empty()?PickFile(hwnd_, Filters({{i18n::Tr("filter.components"), L"*.xml"}, {i18n::Tr("filter.all"), L"*.*"}}).c_str(), L"xml", false, L""):source;
     if (path.empty()) return;
     const std::wstring dir = staging::NewImportDir();
     if (dir.empty()) {
