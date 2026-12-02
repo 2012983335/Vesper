@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Vesper VERSION 1.0.8 LANGUAGES CXX RC)
+project(Vesper VERSION 1.0.9 LANGUAGES CXX RC)
 
 if(NOT MSVC)
     message(FATAL_ERROR "Vesper builds with MSVC.")
@@ -42,6 +42,7 @@ add_subdirectory(vendor/thorvg)
 include(cmake/Vesper.cmake)
 
 add_subdirectory(common)
+add_subdirectory(rainmeter)
 add_subdirectory(scene)
 add_subdirectory(render)
 add_subdirectory(overlay)

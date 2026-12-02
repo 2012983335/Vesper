@@ -4,6 +4,7 @@
 #include <set>
 
 #include "animelogon/paths.h"
+#include "animelogon/raster.h"
 #include "animelogon/text.h"
 
 namespace animelogon::live {
@@ -39,6 +40,7 @@ std::string Serialize(const Live &live, bool withSession) {
     const data::Media &m = live.media;
     std::string out = "format=1\n";
     if (withSession) out += "session=" + std::to_string(live.session) + "\n";
+    if (withSession && raster::ChannelValid(live.raster)) out += "raster=" + ToUtf8(live.raster) + "\n";
     const char *state = m.state == data::MediaState::Playing ? "playing" : m.state == data::MediaState::Paused ? "paused" : "none";
     out += std::string("media.state=") + state + "\n";
     if (m.state == data::MediaState::None) return out;
@@ -89,6 +91,9 @@ bool Parse(std::string_view text, Live *out, std::wstring *why) {
         } else if (key == "session") {
             if (!Digits(value, 0xFFFFFFFEull, &n)) return fail(L"a bad session");
             live.session = (DWORD)n;
+        } else if (key == "raster") {
+            live.raster=FromUtf8(value);
+            if (!raster::ChannelValid(live.raster)) return fail(L"a bad raster channel");
         } else if (key == "media.state") {
             if (value == "playing") m.state = data::MediaState::Playing;
             else if (value == "paused") m.state = data::MediaState::Paused;

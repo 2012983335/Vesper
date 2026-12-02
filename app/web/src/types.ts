@@ -13,6 +13,7 @@ export interface Monitor {
 }
 
 export interface Environment {
+  hasBattery?: boolean;
   on: boolean;         // Vesper is turned on (service and Windows' lock screen off)
   installed: boolean;
   // Installed without being switched on: the page is its setup wizard until it is (setup/SetupPage.tsx).
@@ -237,12 +238,14 @@ export interface ScreenRect {
 }
 
 export interface RainmeterSkin { index: number; name: string; author: string; source: string; partial: boolean; omitted?: string; }
+export interface RainmeterOriginal {index:number;name:string;source:string;kind:'spectrum'|'network'|'memory'|'system'|'media'|'battery'|'clock'|'image'|'widget';token:string;auxiliary?:boolean;layoutActive?:boolean}
 export type FromNative =
   | ({ type: 'environment' } & Environment)
-  | { type: 'state'; clock: string; library: Library; open: OpenTheme | null }
+  | { type: 'state'; rainmeterTheme?:string; rainmeterEntries?: {id:string;name:string;x:number;y:number;size:number;visible:boolean}[]; clock: string; library: Library; open: OpenTheme | null }
   | { type: 'preview'; rev: number; seq: number; width: number; height: number; layer: boolean; bounds: Bound[]; screens: ScreenRect[] }
   | { type: 'toast'; text: string }
-  | { type: 'rainmeter'; skins: RainmeterSkin[]; skipped: number; rejected: {source:string;reason:string}[] }
+  | { type: 'rainmeterSaved' }
+    | { type: 'rainmeter'; originals?: RainmeterOriginal[]; layoutWarnings?:string[]; skins: RainmeterSkin[]; skipped: number; rejected: {source:string;reason:string}[] }
   | { type: 'sceneSharedFrame'; token: string; available: boolean; ready: boolean }
   | { type: 'previewVisibility'; visible: boolean }
   | { type: 'problem'; text: string }
@@ -282,3 +285,5 @@ export interface WindowFrame {
   active: boolean;
   max: '' | 'hover' | 'press';
 }
+
+export interface RainmeterProperty {key:string;value:string;type:string;choices:string;min:number;max:number;step:number}

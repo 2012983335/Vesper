@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "animelogon/skinview.h"
+#include "animelogon/raster.h"
 
 class ComponentLayer {
 public:
@@ -34,6 +35,7 @@ public:
     bool Moving() const;
     // Reads the time; returns true when the words of any instance changed.
     bool Tick();
+    void SetRaster(DWORD session, const std::vector<std::wstring> &themes);
 
     // How long ago the wallpaper came up, for each panel's way in (SkinView::SetEntrance), and
     // whether any panel is still coming in.
@@ -52,4 +54,11 @@ private:
     // Each instance has its own device context; Direct2D shares the target between them, as
     // they come from one device.
     std::vector<std::unique_ptr<animelogon::SkinView>> views_;
+    DWORD session_=0xffffffff;
+    ULONGLONG rasterAt_=0, channelAt_=0;
+    std::wstring channel_;
+    std::vector<std::wstring> themes_;
+    std::array<animelogon::raster::Frame,animelogon::raster::kSlots> rasters_{};
+    std::array<Microsoft::WRL::ComPtr<ID2D1Bitmap1>,animelogon::raster::kSlots> bitmaps_{};
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> rasterContext_;
 };

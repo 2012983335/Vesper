@@ -10,6 +10,8 @@
 #include "animelogon/paths.h"
 #include "animelogon/secure.h"
 #include "animelogon/settings.h"
+#include "animelogon/text.h"
+#include <cstring>
 
 namespace {
 
@@ -18,7 +20,7 @@ using namespace animelogon;
 constexpr DWORD kNoSession = 0xFFFFFFFF;
 constexpr ULONGLONG kTickMs = 1000;      // how often the console's user and the agent are looked at
 constexpr ULONGLONG kSettingsMs = 5000;  // how often settings.ini's `media` is read again
-constexpr ULONGLONG kWriteMs = 250;      // live.ini is written at most this often
+constexpr ULONGLONG kWriteMs = 8;        // bound the combined pixel stream across all slots
 // A minimum delay for ordinary exits, in addition to the longer backoff for repeated failures.
 constexpr ULONGLONG kRestartMs = 3000;
 // Interactive users may connect and write; nobody else, and nobody may make another instance.
@@ -56,7 +58,7 @@ bool LiveData::Start() {
     SECURITY_ATTRIBUTES sa{sizeof(sa), sd, FALSE};
     HANDLE pipe = CreateNamedPipeW(live::kPipeName, PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
                                    PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0,
-                                   (DWORD)live::kMaxBytes, 0, &sa);
+                                   (DWORD)raster::kMaxPacket, 0, &sa);
     const DWORD e = GetLastError();
     LocalFree(sd);
     if (pipe == INVALID_HANDLE_VALUE) {
@@ -66,6 +68,10 @@ bool LiveData::Start() {
     // Nothing from before the service started belongs to anybody now.
     DeleteFileW(live::Path().c_str());
     stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!stop_) {
+        ALOG(L"live: cannot create the stop event (%lu)",GetLastError());
+        CloseHandle(pipe);return false;
+    }
     pipe_ = pipe;
     thread_ = std::thread([this] { Serve(); });
     return true;
@@ -87,13 +93,18 @@ void LiveData::Stop() {
 void LiveData::Forget(const wchar_t *why) {
     std::lock_guard<std::mutex> hold(lock_);
     allowed_ = kNoSession;
+    ++generation_;
     userSid_.clear();
+    rasters_.Reset({},kNoSession);
     if (DeleteFileW(live::Path().c_str()) && why) ALOG(L"live: live.ini deleted -- %s", why);
 }
 
 void LiveData::EndAgent() {
     if (!agent_) return;
-    TerminateProcess(agent_, 0);
+    HANDLE stop=OpenEventW(EVENT_MODIFY_STATE,FALSE,live::AgentStopName(GetProcessId(agent_)).c_str());
+    if (stop) { SetEvent(stop);CloseHandle(stop); }
+    // Let the private skin jobs and working copies close before falling back to forced termination.
+    if (WaitForSingleObject(agent_,3000)==WAIT_TIMEOUT) TerminateProcess(agent_, 0);
     WaitForSingleObject(agent_, 2000);
     CloseHandle(agent_);
     agent_ = nullptr;
@@ -132,7 +143,7 @@ void LiveData::Tick(DWORD consoleSession) {
         Forget(L"the agent ended");
     }
     const bool onDesktop = !screen::ReadSession(consoleSession).locked;
-    const bool want = signedIn && media_ && !onDesktop && !sid.empty() && logonGuard_.CanStart(logon);
+    const bool want = signedIn && !onDesktop && !sid.empty() && logonGuard_.CanStart(logon);
     bool sameUser = false;
     {
         std::lock_guard<std::mutex> hold(lock_);
@@ -151,9 +162,19 @@ void LiveData::Tick(DWORD consoleSession) {
         {
             std::lock_guard<std::mutex> hold(lock_);
             allowed_ = consoleSession;
+            ++generation_;
             userSid_ = sid;
+            rasters_.Reset(RandomHex(16),consoleSession);
         }
         LPVOID env = nullptr;
+        TOKEN_ELEVATION_TYPE elevation=TokenElevationTypeDefault;
+        DWORD tokenBytes=0;
+        if (GetTokenInformation(token,TokenElevationType,&elevation,sizeof(elevation),&tokenBytes) && elevation==TokenElevationTypeFull) {
+            TOKEN_LINKED_TOKEN linked{};
+            if (GetTokenInformation(token,TokenLinkedToken,&linked,sizeof(linked),&tokenBytes)) {
+                CloseHandle(token); token=linked.LinkedToken;
+            }
+        }
         CreateEnvironmentBlock(&env, token, FALSE);
         STARTUPINFOW si{};
         si.cb = sizeof(si);
@@ -179,14 +200,16 @@ void LiveData::Tick(DWORD consoleSession) {
     if (token) CloseHandle(token);
 }
 
-bool LiveData::Trusted(HANDLE pipe, DWORD *session) {
+bool LiveData::Trusted(HANDLE pipe, DWORD *session, uint64_t *generation) {
     ULONG pid = 0, clientSession = 0;
     if (!GetNamedPipeClientProcessId(pipe, &pid) || !GetNamedPipeClientSessionId(pipe, &clientSession)) return false;
     std::vector<unsigned char> sid;
+    uint64_t accepted=0;
     {
         std::lock_guard<std::mutex> hold(lock_);
         if (allowed_ == kNoSession || clientSession != allowed_) return false;
         sid = userSid_;
+        accepted=generation_;
     }
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!process) return false;
@@ -197,11 +220,20 @@ bool LiveData::Trusted(HANDLE pipe, DWORD *session) {
     ok = ok && OpenProcessToken(process, TOKEN_QUERY, &token) && SidOf(token) == sid;
     if (token) CloseHandle(token);
     CloseHandle(process);
-    if (ok) *session = clientSession;
+    if (ok) { *session = clientSession;*generation=accepted; }
     return ok;
 }
 
-void LiveData::Write(const std::string &message, DWORD session) {
+void LiveData::Write(const std::string &message, DWORD session, uint64_t generation) {
+    uint32_t magic=0;
+    if (message.size()>=sizeof(magic)) memcpy(&magic,message.data(),sizeof(magic));
+    if (magic==raster::kMagic) {
+        raster::Frame frame;
+        if (!raster::Parse(message.data(),message.size(),&frame)) return;
+        std::lock_guard<std::mutex> hold(lock_);
+        if (allowed_==session && generation_==generation) rasters_.Write(frame);
+        return;
+    }
     live::Live l;
     std::wstring why;
     if (!live::Parse(message, &l, &why)) {
@@ -209,8 +241,9 @@ void LiveData::Write(const std::string &message, DWORD session) {
         return;
     }
     std::lock_guard<std::mutex> hold(lock_);
-    if (allowed_ != session) return;  // the console has changed hands since
+    if (allowed_ != session || generation_!=generation) return; // the console has changed hands since
     l.session = session;
+    l.raster = rasters_.channel();
     const std::string bytes = live::Serialize(l, true);
     const DWORD e = secure::WriteBytes(live::Path(), bytes.data(), bytes.size(), secure::kPrivateFileSddl);
     if (e != ERROR_SUCCESS) ALOG(L"live: cannot write live.ini (%lu)", e);
@@ -220,7 +253,8 @@ void LiveData::Serve() {
     HANDLE pipe = pipe_;
     OVERLAPPED ov{};
     ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    std::vector<char> buffer(live::kMaxBytes);
+    if (!ov.hEvent) { ALOG(L"live: cannot create the pipe event (%lu)",GetLastError());return; }
+    std::vector<char> buffer(raster::kMaxPacket);
     // Waits for the overlapped call in progress; false when the service is stopping.
     auto wait = [&] {
         HANDLE both[] = {ov.hEvent, stop_};
@@ -246,7 +280,8 @@ void LiveData::Serve() {
             continue;
         }
         DWORD session = kNoSession;
-        if (!Trusted(pipe, &session)) {
+        uint64_t generation=0;
+        if (!Trusted(pipe, &session, &generation)) {
             ALOG(L"live: a connection that is not the console's agent was refused");
             DisconnectNamedPipe(pipe);
             continue;
@@ -265,21 +300,24 @@ void LiveData::Serve() {
                 ok = GetOverlappedResult(pipe, &ov, &done, FALSE);
                 e = ok ? ERROR_SUCCESS : GetLastError();
             }
-            if (e == ERROR_MORE_DATA) ALOG(L"live: a message longer than %zu bytes was refused", live::kMaxBytes);
+            if (e == ERROR_MORE_DATA) ALOG(L"live: a message longer than %zu bytes was refused", raster::kMaxPacket);
             if (e != ERROR_SUCCESS) break;  // the agent went away, or broke the rules
             const ULONGLONG since = GetTickCount64() - wrote;
             if (wrote && since < kWriteMs && WaitForSingleObject(stop_, (DWORD)(kWriteMs - since)) == WAIT_OBJECT_0) {
                 stopping = true;
                 break;
             }
-            Write(std::string(buffer.data(), done), session);
+            Write(std::string(buffer.data(), done), session, generation);
             wrote = GetTickCount64();
         }
         DisconnectNamedPipe(pipe);
         // What a gone agent reported is no longer known to be true.
         {
             std::lock_guard<std::mutex> hold(lock_);
-            DeleteFileW(live::Path().c_str());
+            if (allowed_==session && generation_==generation) {
+                DeleteFileW(live::Path().c_str());
+                rasters_.Reset(RandomHex(16),session);
+            }
         }
         if (stopping) break;
     }

@@ -31,6 +31,9 @@ constexpr ULONG_PTR kAskShow = 0x414C5301;    // come forward at what the data n
 constexpr ULONG_PTR kAskReread = 0x414C5302;  // settings.ini has changed: read it again
 constexpr ULONG_PTR kAskOpen = 0x414C5303;    // import the theme package whose full path the data is
 
+// Explicit tray exit closes the app through its normal cancellation-aware close path.
+constexpr UINT kExitAppAndTray = WM_APP + 0x300;
+
 HWND FindAppWindow();
 HWND FindTrayWindow();
 // Brings the settings app forward at `what`, starting it if it is not running.

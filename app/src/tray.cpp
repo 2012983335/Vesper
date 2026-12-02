@@ -369,8 +369,13 @@ void Tray::Do(UINT command) {
     case kLock: ShowApp(L"lock"); return;
     case kSwitch: ShowApp(L"switch"); return;
     case kExit:
-        ALOG(L"tray: closed from its menu");
-        DestroyWindow(hwnd_);
+        ALOG(L"tray: exit requested from its menu");
+        if (HWND app = FindAppWindow()) {
+            if (!PostMessageW(app, kExitAppAndTray, 0, 0))
+                ALOG(L"tray: cannot request app exit (%lu)", GetLastError());
+        } else {
+            DestroyWindow(hwnd_);
+        }
         return;
     }
     if (command >= kTheme && command - kTheme < choices_.size()) Put(choices_[command - kTheme]);

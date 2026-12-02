@@ -9,6 +9,7 @@
 #include <mutex>
 #include <thread>
 #include <atomic>
+#include <set>
 
 #pragma warning(push)
 #pragma warning(disable : 4265 4946 5205)
@@ -18,11 +19,15 @@
 
 #include "animelogon/instance.h"
 #include "animelogon/live.h"
+#include "animelogon/raster.h"
+#include "animelogon/machine.h"
+#include "animelogon/playlist.h"
 #include "animelogon/log.h"
 #include "animelogon/paths.h"
 #include "animelogon/resolve.h"
 #include "animelogon/settings.h"
 #include "animelogon/text.h"
+#include "rainmeterlive.h"
 
 namespace app {
 namespace {
@@ -32,7 +37,7 @@ using winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSession;
 using winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
 using winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 
-constexpr DWORD kTickMs = 1000;
+constexpr DWORD kTickMs = 100;
 constexpr ULONGLONG kThemeMs = 5000;  // how often the theme in use is looked at again
 constexpr double kDriftSeconds = 2.0;  // a position further than this from the expected one is sent
 
@@ -140,11 +145,20 @@ public:
     ~Pipe() { Close(); }
     bool Send(const std::string &message) {
         if (h_ == INVALID_HANDLE_VALUE) {
-            h_ = CreateFileW(live::kPipeName, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            h_ = CreateFileW(live::kPipeName, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
             if (h_ == INVALID_HANDLE_VALUE) return false;
         }
-        DWORD wrote = 0;
-        if (WriteFile(h_, message.data(), (DWORD)message.size(), &wrote, nullptr) && wrote == message.size()) return true;
+        OVERLAPPED operation{};
+        operation.hEvent=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+        if (!operation.hEvent) return false;
+        DWORD wrote=0;
+        bool ok=WriteFile(h_,message.data(),(DWORD)message.size(),&wrote,&operation)!=FALSE;
+        if (!ok && GetLastError()==ERROR_IO_PENDING) {
+            if (WaitForSingleObject(operation.hEvent,1000)!=WAIT_OBJECT_0) CancelIoEx(h_,&operation);
+            ok=GetOverlappedResult(h_,&operation,&wrote,TRUE)!=FALSE;
+        }
+        CloseHandle(operation.hEvent);
+        if (ok && wrote==message.size()) return true;
         Close();
         return false;
     }
@@ -200,6 +214,8 @@ data::Media PreviewMedia::Get(bool enabled, bool *ready) {
 int RunAgent() {
     instance::Guard only;
     if (only.Acquire(L"Local\\Vesper.Agent") == instance::Result::AlreadyRunning) return 0;
+    HANDLE stop=CreateEventW(nullptr,TRUE,FALSE,live::AgentStopName(GetCurrentProcessId()).c_str());
+    if (!stop) return 1;
     if (paths::CreateDirectories(paths::UserDataDir())) log::Open(paths::UserDataDir() + L"\\agent.log");
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
 
@@ -207,18 +223,35 @@ int RunAgent() {
     Pipe pipe;
     live::Live sent;
     bool connected = false, showing = false;
-    ULONGLONG themeAt = 0;
+    ULONGLONG themeAt = 0, mediaAt=0;
+    RainmeterLive skins;
+    std::vector<RainmeterEntry> entries;
+    size_t sentSlots=0;
     ALOG(L"agent: started");
-    for (;;) {
+    while (WaitForSingleObject(stop,0)==WAIT_TIMEOUT) {
         const ULONGLONG tick = GetTickCount64();
         if (!themeAt || tick - themeAt >= kThemeMs) {
             themeAt = tick;
             const bool shows = ThemeShowsMedia();
             if (shows != showing) ALOG(L"agent: the theme in use %s what is playing", shows ? L"shows" : L"does not show");
             showing = shows;
+            Settings settings=LoadSettings(false);
+            const auto selected=playlist::LastSelection(settings);
+            if (!selected.empty() && !settings.activePlaylist.empty()) settings.theme=selected;
+            std::set<std::wstring> themes{ResolveTheme(settings,L"").themeId};
+            if (settings.monitorMode==MonitorMode::PerMonitor)
+                for (const auto &[monitor,theme] : settings.screens) themes.insert(ResolveTheme(settings,monitor).themeId);
+            entries.clear();
+            if (settings.components && !machine::IsElevated()) for (const auto &theme : themes)
+                for (const auto &entry : RainmeterEntries(theme))
+                    if (entry.visible && entries.size()<raster::kSlots) entries.push_back(entry);
+            skins.SetEntries(entries);
         }
-        live::Live next;
-        if (showing) {
+        live::Live next=sent;
+        if (!mediaAt || tick-mediaAt>=1000) {
+            mediaAt=tick;
+            next.media={};
+            if (showing) {
             try {
                 if (!manager) manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
                 next.media = Read(manager);
@@ -226,15 +259,42 @@ int RunAgent() {
                 ALOG(L"agent: the media controls could not be read (0x%08X)", (unsigned)e.code());
                 manager = nullptr;
             }
+            }
         }
-        if (!connected || Differs(sent.media, next.media)) {
+        if (!connected || tick-mediaAt<kTickMs || Differs(sent.media, next.media)) {
             const bool ok = pipe.Send(live::Serialize(next, false));
             if (ok != connected) ALOG(L"agent: %s the service", ok ? L"connected to" : L"cannot reach");
             connected = ok;
             if (ok) sent = next;
         }
-        Sleep(kTickMs);
+        const size_t slots=std::max(sentSlots,entries.size());
+        if (connected) for (size_t slot=0;slot<slots;++slot) {
+            raster::Frame frame;
+            frame.header.slot=(uint32_t)slot;
+            if (slot<entries.size()) {
+                rainmeter::Frame pixels;
+                std::wstring error;
+                if (skins.Read(entries[slot].id,&pixels,&error)) {
+                    frame.header.width=pixels.width; frame.header.height=pixels.height;
+                    frame.header.sequence=pixels.sequence; frame.header.opacity=pixels.opacity;
+                    frame.header.x=entries[slot].x; frame.header.y=entries[slot].y; frame.header.size=entries[slot].size;
+                    const auto &entry=entries[slot];
+                    if (entry.canvasWidth>0 && entry.canvasHeight>0) {
+                        frame.header.x=100*(entry.layoutX+pixels.width/2.0)/entry.canvasWidth;
+                        frame.header.y=100*(entry.layoutY+pixels.height/2.0)/entry.canvasHeight;
+                        frame.header.size=100*pixels.height/entry.canvasHeight;
+                    }
+                    wcscpy_s(frame.header.theme,entries[slot].theme.c_str());
+                    frame.pixels=std::move(pixels.bgra);
+                }
+            }
+            if (!pipe.Send(raster::Packet(frame))) { connected=false;break; }
+        }
+        sentSlots=connected?entries.size():0;
+        WaitForSingleObject(stop,kTickMs);
     }
+    CloseHandle(stop);
+    return 0;
 }
 
 }  // namespace app

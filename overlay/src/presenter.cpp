@@ -626,7 +626,7 @@ bool Presenter::Render(const std::vector<Picture> &pictures, float dim, float op
         context_->OMSetRenderTargets(0, nullptr, nullptr);
         if (blurred) blur_->End(context_.Get(), rtv.Get());
         if (components_ && t.showComponents && !componentsFailed_ && componentOpacity_ > 0.0f &&
-            i < componentsPerTarget_.size() && !componentsPerTarget_[i].empty()) {
+            i < componentsPerTarget_.size()) {
             ComPtr<IDXGISurface> surface;
             if (FAILED(back.As(&surface)) ||
                 !components_->Draw(surface.Get(), w.width, w.height, i, componentsPerTarget_[i], componentOpacity_)) {

@@ -16,6 +16,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSPrope
 import { t as tr } from '../i18n';
 import { Desktop16Regular } from '@fluentui/react-icons';
 import { SceneFrames, SpectrumFrames, WallpaperVideo } from '../media';
+import {RainmeterLayers} from '../RainmeterLayers';
 import { calm } from '../motion';
 import {
   endGesture,
@@ -421,6 +422,7 @@ export function Canvas() {
               {rest && <div className="sprite" style={rest} />}
               {sprite && <div className="cut" style={cut ?? undefined}><div className="sprite" style={sprite} /></div>}
               {pv.previous && <Leaving url={pv.previous} />}
+              <RainmeterLayers theme={t.id}/>
             </div>
 
             <svg className="marks">

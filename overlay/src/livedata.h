@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 #include "agentlogon.h"
+#include "animelogon/raster.h"
 
 class LiveData {
 public:
@@ -31,8 +32,8 @@ private:
     void Serve();
     // Whether the pipe's client is the agent in the console session, run by that session's
     // user. `session` is set to its session.
-    bool Trusted(HANDLE pipe, DWORD *session);
-    void Write(const std::string &message, DWORD session);
+    bool Trusted(HANDLE pipe, DWORD *session, uint64_t *generation);
+    void Write(const std::string &message, DWORD session, uint64_t generation);
     void Forget(const wchar_t *why);
     void EndAgent();
 
@@ -40,7 +41,9 @@ private:
     HANDLE pipe_ = INVALID_HANDLE_VALUE;
     HANDLE stop_ = nullptr;  // manual reset: the pipe thread leaves
     std::mutex lock_;         // live.ini, and which session may write it
+    animelogon::raster::Relay rasters_;
     DWORD allowed_ = 0xFFFFFFFF;  // the session whose agent runs, 0xFFFFFFFF: none
+    uint64_t generation_=0;       // also reject queued messages from a previous owner of a reused session ID
     std::vector<unsigned char> userSid_;  // that session's user
 
     HANDLE agent_ = nullptr;

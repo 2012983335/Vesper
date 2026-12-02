@@ -26,6 +26,29 @@
 .choice:hover { background: var(--surface-3); }
 .choice:active { background: var(--surface-hover); }
 .choice > span { max-width: 100%; }
+.rm-catalog { display:flex;flex-direction:column;gap:12px; }
+.rm-toolbar { display:flex;gap:8px; }
+.rm-toolbar input { flex:1;min-width:0; }
+.rm-toolbar input,.rm-toolbar select,.rm-variant select { min-height:32px;padding:4px 10px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface-2);color:var(--text-1);font:inherit; }
+.rm-browser { display:grid;grid-template-columns:280px minmax(0,1fr);gap:24px; }
+.rm-list { display:flex;flex-direction:column;gap:8px; }
+.rm-item { display:flex;align-items:center;gap:12px;min-height:92px;padding:10px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface-2);color:var(--text-1);text-align:left;cursor:pointer; }
+.rm-item.selected { border-color:var(--accent);box-shadow:inset 3px 0 var(--accent);background:var(--surface-3); }
+.rm-item strong,.rm-item small { display:block; }
+.rm-item small { color:var(--text-2);font-size:12px; }
+.rm-item > span:last-child { min-width:0;overflow-wrap:anywhere; }
+.rm-thumb { width:84px;height:64px;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:4px;background:#25272c;color:#eee; }
+.rm-thumb img { max-width:100%;max-height:100%;object-fit:contain; }
+.rm-status { font-size:12px;line-height:18px;padding:8px;text-align:center;overflow-wrap:anywhere; }
+.rm-detail { min-width:0;display:flex;flex-direction:column;gap:10px; }
+.rm-detail h3 { margin:0;font-size:18px; }
+.rm-variant { display:flex;align-items:center;gap:10px; }
+.rm-stage { display:flex;align-items:center;justify-content:center;height:244px;overflow:hidden;border-radius:8px;background:#25272c center/cover;color:white; }
+.rm-stage img { max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain; }
+.rm-original { color:var(--text-2);font-size:12px;overflow-wrap:anywhere; }
+.rm-warning { padding:8px 12px;border:1px solid var(--border-strong);border-radius:4px;font-size:12px;overflow-wrap:anywhere; }
+.rm-pages { display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px;color:var(--text-2); }
+@media(max-width:720px) { .rm-browser { grid-template-columns:220px minmax(0,1fr);gap:12px; } }
 
 /* What to import: a row for each kind with its icon, its name, what it makes and the file types
    it takes. One that is unavailable is faded but for the line that says why. */

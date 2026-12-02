@@ -1,0 +1,19 @@
+Rainmeter UsageMonitor source: v4.5.28.3936
+https://github.com/rainmeter/rainmeter/tree/v4.5.28.3936/Plugins/PluginUsageMonitor
+RainmeterAPI.cs: Plugins/API/RainmeterAPI.cs in the same tag.
+DllExporter.cs: Build/DllExporter/Program.cs in the same tag.
+License: GNU GPL version 2 or later; see LICENSE.txt.
+
+Vesper modifications (2026-12-01):
+- UsageMonitor.cs: safely handle missing/non-array Perflib language tables. Log the missing data instead of crashing on null.Length.
+- DllExporter.cs: accept explicit build-tool paths and keep build subprocesses hidden.
+- DllExporter.cs: use UTF-8 output supported by the .NET 6 IL disassembler.
+Build: python tools/build-rainmeter-usagemonitor.py --output <runtime>/Plugins/UsageMonitor.dll
+The compiler and IL disassembler are pinned, hash-checked build tools; they are not shipped with Vesper.
+
+Standalone source build (Microsoft C# compiler, .NET Framework 4.7.1+ reference libraries):
+csc /target:exe /out:DllExporter.exe /reference:Microsoft.Build.Utilities.v4.0.dll DllExporter.cs
+csc /target:library /platform:x64 /define:X64 /optimize+ /out:UsageMonitor.dll UsageMonitor.cs RainmeterAPI.cs AssemblyInfo.cs
+Set VESPER_ILDASM to ildasm.exe and VESPER_ILASM to .NET Framework64 ilasm.exe.
+DllExporter.exe Release x64 <absolute output directory with trailing backslash> UsageMonitor.dll
+For x86 use /platform:x86 /define:X86, the Framework (32-bit) ilasm.exe, and DllExporter.exe Release x86.

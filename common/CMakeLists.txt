@@ -19,6 +19,7 @@ add_library(animelogon_common STATIC
     src/package.cpp
     src/playlist.cpp
     src/paths.cpp
+    src/raster.cpp
     src/resolve.cpp
     src/scene.cpp
     src/secure.cpp

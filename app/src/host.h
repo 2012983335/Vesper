@@ -18,6 +18,7 @@
 
 #include "WebView2.h"
 #include "rainmeter.h"
+#include "rainmeterlive.h"
 
 #include "animelogon/monitors.h"
 #include "staging.h"
@@ -120,6 +121,17 @@ private:
     void ImportComponent(bool add, const std::wstring &source = L"");
     void ImportRainmeter();
     void FinishRainmeter();
+    void PreviewRainmeter(size_t index);
+    void StartRainmeterPreview(const std::wstring &file, const std::wstring &root);
+    void SaveOriginalRainmeter(size_t index,const std::wstring &name,bool layout=false);
+    void FinishOriginalRainmeter();
+    std::wstring rainmeterSavedId_, rainmeterSaveError_;
+    std::vector<std::wstring> rainmeterSavedIds_;
+    bool rainmeterSaving_ = false;
+    HANDLE rainmeterPreviewJob_ = nullptr;
+    std::vector<rainmeter::OriginalSkin> rainmeterOriginals_;
+    std::vector<std::wstring> rainmeterCatalogIds_;
+    std::unique_ptr<RainmeterLive> rainmeterCatalogLive_;
     void ClearRainmeter();
     std::wstring rainmeterDir_;
     rainmeter::Scan rainmeterResult_;
@@ -228,6 +240,8 @@ private:
     Frame frame_{[this](const json::Writer &message) { Send(message); }};
 
     Library library_;
+    std::unique_ptr<RainmeterLive> rainmeterLive_;
+    std::wstring rainmeterPreviewTheme_;
     Pictures pictures_;
     // The spectra the page draws moving over the pictures, and which panels the open theme's picture
     // left out for it ("<instance>.p<n>").

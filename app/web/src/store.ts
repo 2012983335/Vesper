@@ -23,13 +23,15 @@ export type Dialog = { id: number } & (
   | { kind: 'newTheme' }
   | { kind: 'wallpaper' }
   | { kind: 'addComponent' }
-  | { kind: 'rainmeter'; skins: import('./types').RainmeterSkin[]; skipped: number; rejected: {source:string;reason:string}[] }
+  | { kind: 'rainmeter'; originals: import('./types').RainmeterOriginal[]; layoutWarnings?:string[]; skins: import('./types').RainmeterSkin[]; skipped: number; rejected: {source:string;reason:string}[] }
   | { kind: 'copyComponents' }  // the open theme's components, to other themes
   | { kind: 'workshop'; wallpaper: boolean }  // with `wallpaper`, one, for the open theme
   | { kind: 'import'; from?: number }  // what to import; `from` is the dialog it was opened from
 );
 
 export interface State {
+  rainmeterTheme: string;
+  rainmeterEntries: {id:string;name:string;x:number;y:number;size:number;visible:boolean;layoutX?:number;layoutY?:number;canvasWidth?:number;canvasHeight?:number;properties?:import("./types").RainmeterProperty[]}[];
   env: Environment;
   lib: Library | null;
   open: OpenTheme | null;
@@ -65,6 +67,8 @@ let state: State = {
   screen: 0,
   hover: null,
   busy: null,
+  rainmeterEntries: [],
+  rainmeterTheme: '',
   noVideo: false,
   tick: 0,
   dialogs: [],
@@ -312,7 +316,7 @@ function receive(m: FromNative) {
       break;
     }
     case 'state': {
-      const patch: Partial<State> = { lib: m.library, open: m.open, clock: m.clock };
+      const patch: Partial<State> = { lib: m.library, open: m.open, clock: m.clock, rainmeterEntries:m.rainmeterEntries??[],rainmeterTheme:m.rainmeterTheme??'' };
       if (state.view === 'theme' && !m.open) patch.view = 'library';
       const inst = state.sel.inst;
       if (inst && m.open && !(inst === 'wallpaper' ? m.open.wallpaper.scene : m.open.instances.find(i => i.id === inst)))
@@ -320,8 +324,9 @@ function receive(m: FromNative) {
       setState(patch);
       break;
     }
+    case 'rainmeterSaved': setState({dialogs:state.dialogs.filter(d=>d.kind!=='rainmeter')}); break;
     case 'preview': onPreview(m); break;
-    case 'rainmeter': openDialog({kind:'rainmeter',skins:m.skins,skipped:m.skipped,rejected:m.rejected??[]}); break;
+    case 'rainmeter': openDialog({kind:'rainmeter',originals:m.originals??[],layoutWarnings:m.layoutWarnings??[],skins:m.skins,skipped:m.skipped,rejected:m.rejected??[]}); break;
     case 'toast': toast(m.text); break;
     case 'problem': openDialog({ kind: 'problem', text: m.text }); break;
     case 'busy': setState({ busy: m.label ? { label: m.label, percent: m.percent ?? 0 } : null }); break;

@@ -403,6 +403,8 @@ DWORD Place(const wchar_t *name, USHORT arch, const std::wstring &to, bool requi
     const bool carried = payload::Has(name, arch);
     const std::wstring from = SourceDir() + L"\\" + name;
     if (!carried && GetFileAttributesW(from.c_str()) == INVALID_FILE_ATTRIBUTES) return required ? ERROR_FILE_NOT_FOUND : ERROR_SUCCESS;
+    const auto slash = to.find_last_of(L"\\");
+    if (slash != std::wstring::npos && !paths::CreateDirectories(to.substr(0, slash))) return GetLastError();
     return WriteOver(to, [&]() -> DWORD {
         if (carried) return payload::Write(name, arch, to);
         if (!CopyFileW(from.c_str(), to.c_str(), FALSE)) return GetLastError();
@@ -592,7 +594,9 @@ Report Install(const std::wstring &targetDir, const InstallOptions &options) {
     // An uninstall with no restart since left what it could not delete, uninstall.exe and the
     // directory at least, to be deleted at the next restart: that would now take the new copy.
     restart::KeepInstalled(targetDir);
-    const std::vector<const wchar_t *> programs = payload::Names(payload::Kind::Program);
+    std::vector<const wchar_t *> programs = payload::Names(payload::Kind::Program);
+    const auto runtimes=payload::Names(payload::Kind::Runtime);
+    programs.insert(programs.end(),runtimes.begin(),runtimes.end());
     size_t placed = 0;
     for (const wchar_t *program : programs) {
         e = Place(program, arch, targetDir + L"\\" + program, true);
@@ -822,6 +826,8 @@ Report Uninstall(bool keepData, const Progress &progress) {
         CloseRunningApp();
         DWORD first = ERROR_SUCCESS;
         std::vector<const wchar_t *> files = payload::Names(payload::Kind::Program);
+        const auto runtimes=payload::Names(payload::Kind::Runtime);
+        files.insert(files.end(),runtimes.begin(),runtimes.end());
         files.insert(files.end(), std::begin(kRetired), std::end(kRetired));
         const std::vector<const wchar_t *> documents = payload::Names(payload::Kind::Document);
         files.insert(files.end(), documents.begin(), documents.end());
@@ -835,7 +841,22 @@ Report Uninstall(bool keepData, const Progress &progress) {
         }
         // Gone now if empty; otherwise after the restart that removes what is still in use
         // (uninstall.exe itself, usually). Queued after the files, so it is empty by then.
-        for (const std::wstring &d : {dir + L"\\licenses", dir}) {
+        std::vector<std::wstring> directories{dir + L"\\licenses"};
+        for (const wchar_t *file : files) {
+            std::wstring relative = file;
+            for (auto slash = relative.find_last_of(L"\\"); slash != std::wstring::npos;
+                 slash = relative.find_last_of(L"\\")) {
+                relative.resize(slash);
+                directories.push_back(dir + L"\\" + relative);
+            }
+        }
+        std::sort(directories.begin(), directories.end());
+        directories.erase(std::unique(directories.begin(), directories.end()), directories.end());
+        std::sort(directories.begin(), directories.end(), [](const auto &left, const auto &right) {
+            return left.size() > right.size();
+        });
+        directories.push_back(dir);
+        for (const std::wstring &d : directories) {
             if (RemoveDirectoryW(d.c_str())) continue;
             e = GetLastError();
             if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) continue;

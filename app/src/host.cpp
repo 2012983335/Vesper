@@ -1,4 +1,5 @@
 #include "host.h"
+#include "rainmeterlibrary.h"
 #include "maintenance.h"
 #include "sceneimport.h"
 
@@ -61,6 +62,7 @@ constexpr wchar_t kWallpaperHost[] = L"wallpapers.vesper.invalid";
 constexpr UINT kImportProgress = WM_APP + 10;
 constexpr UINT kWallpaperConfigDone = WM_APP + 40;
 constexpr UINT kRainmeterDone = WM_APP + 41;
+constexpr UINT kRainmeterSaved = WM_APP + 43;
 constexpr UINT kImportDone = WM_APP + 11;
 constexpr UINT kPageMessage = WM_APP + 12;
 constexpr UINT kWorkshopFound = WM_APP + 13;
@@ -376,6 +378,7 @@ void Host::DisplaysChanged() {
 Host::Host() : library_(DiskStores()), pictures_(library_) { monitors_ = Displays(); }
 
 Host::~Host() {
+    rainmeterLive_.reset();
     if(wallpaperConfigProcess_)TerminateProcess(wallpaperConfigProcess_,1);
     if (worker_.joinable()) {
         // Closed during an import: the worker stops, and what it staged goes with it.
@@ -383,6 +386,7 @@ Host::~Host() {
         worker_.join();
         for (const ImportJob &j : importJobs_) secure::RemoveTree(j.dir);
     }
+    if (rainmeterSaving_ && !rainmeterSavedId_.empty()) RemoveRainmeterEntry(rainmeterSavedId_);
     ClearRainmeter();
     if(wallpaperConfigProcess_){CloseHandle(wallpaperConfigProcess_);wallpaperConfigProcess_=nullptr;}
     if(!wallpaperConfigDir_.empty())secure::RemoveTree(wallpaperConfigDir_);
@@ -570,6 +574,9 @@ LRESULT Host::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case kReread:
         Reread();
         return 0;
+    case kRainmeterSaved:
+        FinishOriginalRainmeter();
+        return 0;
     case kRainmeterDone:
         FinishRainmeter();
         return 0;
@@ -585,6 +592,10 @@ LRESULT Host::Handle(UINT msg, WPARAM wp, LPARAM lp) {
             inbox_.pop_front();
             if (!frame_.OnPage(m)) OnMessage(m);
         }
+        return 0;
+    case kExitAppAndTray:
+        SendMessageW(hwnd_, WM_CLOSE, 0, 0);
+        if (!IsWindow(hwnd_)) CloseTray();
         return 0;
     case WM_CLOSE:
         // Closing cancels an import under way, which may have been converting a video for
@@ -768,6 +779,34 @@ void Host::SendState() {
     w.EndObject();
     w.Key(L"open");
     library_.WriteOpen(w);
+    const auto rainmeterTheme=rainmeterPreviewTheme_.empty()?library_.open():rainmeterPreviewTheme_;
+    const auto originals=RainmeterEntries(rainmeterTheme);
+    w.Member(L"rainmeterTheme",rainmeterTheme);
+    std::vector<RainmeterEntry> visible;
+    if (library_.settings().components && !machine::IsElevated())
+        for (const auto &entry : originals) if (entry.visible) visible.push_back(entry);
+    if (!rainmeterLive_ && !visible.empty()) rainmeterLive_=std::make_unique<RainmeterLive>();
+    if (rainmeterLive_) rainmeterLive_->SetEntries(visible);
+    w.Key(L"rainmeterEntries").BeginArray();
+    for (const auto &entry : originals) {
+        double x=entry.x,y=entry.y,size=entry.size;
+        rainmeter::Frame frame;
+        std::wstring error;
+        if (entry.canvasWidth>0 && entry.canvasHeight>0 && rainmeterLive_ && rainmeterLive_->Read(entry.id,&frame,&error)) {
+            x=100*(entry.layoutX+frame.width/2.0)/entry.canvasWidth;
+            y=100*(entry.layoutY+frame.height/2.0)/entry.canvasHeight;
+            size=100*frame.height/entry.canvasHeight;
+        }
+        w.BeginObject().Member(L"id",entry.id).Member(L"name",entry.name).Member(L"x",x).Member(L"y",y)
+            .Member(L"layoutX",entry.layoutX).Member(L"layoutY",entry.layoutY)
+            .Member(L"canvasWidth",entry.canvasWidth).Member(L"canvasHeight",entry.canvasHeight)
+            .Member(L"size",size).Member(L"visible",entry.visible).Key(L"properties").BeginArray();
+        for (const auto &property : RainmeterProperties(entry))
+            w.BeginObject().Member(L"key",property.key).Member(L"value",property.value).Member(L"type",property.type)
+                .Member(L"choices",property.choices).Member(L"min",property.min).Member(L"max",property.max).Member(L"step",property.step).EndObject();
+        w.EndArray().EndObject();
+    }
+    w.EndArray();
     w.EndObject();
     Send(w);
 }
@@ -837,6 +876,9 @@ void Host::SendEnvironment() {
             w.BeginObject().Member(L"name", p.name).Member(L"on", p.on).EndObject();
     w.EndArray();
     w.Member(L"version", L"" ANIMELOGON_FILE_VERSION);
+    SYSTEM_POWER_STATUS power{};
+    if (GetSystemPowerStatus(&power) && power.BatteryFlag!=255)
+        w.Member(L"hasBattery",(power.BatteryFlag&128)==0);
     // The language the page is shown in, and whether the person chose it or it follows Windows.
     w.Member(L"lang", i18n::Tag(i18n::Current())).Member(L"langChoice", i18n::UserChoice());
     // Who the sign-in screen would greet, for the lock-screen preview.
@@ -1125,7 +1167,28 @@ void Host::OnResource(ICoreWebView2WebResourceRequestedEventArgs *args) {
     std::wstring sceneBounds;
     std::wstring partBox;  // X-Part-Box: where a lone panel is, in fractions of the picture
     Picture p;
-    if (WebFile(path, &body, &type)) {
+    const bool catalogStatus=path.rfind(L"rainmeter-catalog/",0)==0 && path.size()==39 && path.substr(34)==L".json";
+    const bool catalogFrame=catalogStatus || (path.rfind(L"rainmeter-catalog/",0)==0 && path.size()==38 && path.substr(34)==L".png");
+    if (catalogFrame || (path.rfind(L"rainmeter-frame/",0)==0 && path.size()==36 && path.substr(32)==L".png")) {
+        const auto id=path.substr(catalogFrame?18:16,16);
+        auto *renderer=catalogFrame?rainmeterCatalogLive_.get():rainmeterLive_.get();
+        rainmeter::Frame frame;
+        std::wstring error,diagnostic;
+        const bool ready=renderer && renderer->Read(id,catalogStatus?nullptr:&frame,&error,&diagnostic);
+        if (catalogStatus) {
+            json::Writer status;status.BeginObject().Member(L"state",ready?L"ready":error.empty()?L"loading":L"error")
+                .Member(L"message",error).Member(L"diagnostic",diagnostic).EndObject();
+            const auto text=ToUtf8(status.text());body.assign(text.begin(),text.end());type=L"application/json";
+        } else if (ready) {
+            p.width=frame.width;p.height=frame.height;p.bgra=std::move(frame.bgra);
+            if (frame.opacity<255) for (auto &channel : p.bgra) channel=static_cast<uint8_t>(unsigned(channel)*frame.opacity/255);
+            body=Png(p);type=L"image/png";
+        } else {
+            json::Writer status;
+            status.BeginObject().Member(L"state",error.empty()?L"loading":L"error").Member(L"message",error).EndObject();
+            const auto text=ToUtf8(status.text());body.assign(text.begin(),text.end());type=L"application/json";
+        }
+    } else if (WebFile(path, &body, &type)) {
         // One of the page's own files. The page itself goes out in the language chosen, so that
         // its first paint is in it (app/web/src/i18n.ts reads data-lang).
         if (type.rfind(L"text/html", 0) == 0) {
@@ -1373,9 +1436,92 @@ void Host::OnMessage(const json::Value &m) {
     }
     const std::wstring op = m[L"op"].Str();
     if(op==L"importRainmeter"){ImportRainmeter();return;}
-    if(op==L"cancelRainmeter"){if(rainmeterReading_)cancel_=true;else if(!importing_)ClearRainmeter();return;}
+    if(op==L"cancelRainmeter"){if(rainmeterReading_||rainmeterSaving_)cancel_=true;else if(!importing_)ClearRainmeter();return;}
+    if (op==L"rainmeterCatalog") {
+        std::vector<RainmeterEntry> entries;
+        if (!machine::IsElevated()) for (const auto &item : m[L"indices"].Items()) {
+            const double value=item.Num(-1);
+            if (!std::isfinite(value) || value<0 || value>=rainmeterOriginals_.size() || std::floor(value)!=value || entries.size()>=4) continue;
+            const auto index=(size_t)value;
+            if (std::any_of(entries.begin(),entries.end(),[&](const auto &entry){return entry.id==rainmeterCatalogIds_[index];})) continue;
+            const auto &skin=rainmeterOriginals_[index];
+            entries.push_back({rainmeterCatalogIds_[index],skin.name,L"default",skin.file,skin.root});
+        }
+        if (!entries.empty() && !rainmeterCatalogLive_) rainmeterCatalogLive_=std::make_unique<RainmeterLive>();
+        if (rainmeterCatalogLive_) rainmeterCatalogLive_->SetEntries(entries);
+        return;
+    }
+    if (op == L"saveOriginalRainmeter") {
+        const double index=m[L"index"].Num(-1);
+        if (std::isfinite(index) && index>=0 && index<rainmeterOriginals_.size() && std::floor(index)==index)
+            SaveOriginalRainmeter((size_t)index,m[L"name"].Str(),m[L"layout"].Bool());
+        return;
+    }
+    if (op == L"rainmeterLockPreview") {
+        const auto theme=m[L"theme"].Str();
+        if (theme.empty() || IsThemeId(theme)) { rainmeterPreviewTheme_=theme;SendState(); }
+        return;
+    }
+    if (op == L"setRainmeterProperty") {
+        if (RefuseWhileBusy()) return;
+        for (const auto &entry : RainmeterEntries(library_.open())) {
+            if (entry.id!=m[L"id"].Str()) continue;
+            if (!SetRainmeterProperty(entry,m[L"key"].Str(),m[L"value"].Str())) Problem(i18n::Tr("maintenance.failed"));
+            SendState();break;
+        }
+        return;
+    }
+    if (op == L"placeSavedRainmeter") {
+        if (RefuseWhileBusy()) return;
+        for (auto entry : RainmeterEntries(library_.open())) {
+            if (entry.id!=m[L"id"].Str()) continue;
+            if (m[L"x"].IsNumber() || m[L"y"].IsNumber() || m[L"size"].IsNumber()) {
+                rainmeter::Frame frame;
+                std::wstring error;
+                if (entry.canvasWidth>0 && entry.canvasHeight>0) {
+                    if (!rainmeterLive_ || !rainmeterLive_->Read(entry.id,&frame,&error)) {
+                        Problem(i18n::Tr("rainmeter.frame.loading"));return;
+                    }
+                    entry.x=100*(entry.layoutX+frame.width/2.0)/entry.canvasWidth;
+                    entry.y=100*(entry.layoutY+frame.height/2.0)/entry.canvasHeight;
+                    entry.size=100*frame.height/entry.canvasHeight;
+                }
+                entry.x=m[L"x"].Num(entry.x);entry.y=m[L"y"].Num(entry.y);entry.size=m[L"size"].Num(entry.size);
+                entry.canvasWidth=0;entry.canvasHeight=0;
+            }
+            entry.visible=m[L"visible"].Bool(entry.visible);
+            if (!PlaceRainmeterEntry(entry)) Problem(i18n::Tr("maintenance.failed"));
+            SendState();break;
+        }
+        return;
+    }
+    if (op == L"previewSavedRainmeter" || op == L"removeSavedRainmeter") {
+        if (RefuseWhileBusy()) return;
+        for (const auto &entry : RainmeterEntries(library_.open())) {
+            if (entry.id != m[L"id"].Str()) continue;
+            if (op == L"previewSavedRainmeter") StartRainmeterPreview(entry.file,entry.root);
+            else {
+                if (rainmeterPreviewJob_) { CloseHandle(rainmeterPreviewJob_);rainmeterPreviewJob_=nullptr; }
+                if (!RemoveRainmeterEntry(entry.id)) Problem(i18n::Tr("maintenance.failed"));
+                SendState();
+            }
+            break;
+        }
+        return;
+    }
+    if (op == L"stopRainmeterPreview") {
+        if (rainmeterPreviewJob_) { CloseHandle(rainmeterPreviewJob_);rainmeterPreviewJob_=nullptr; }
+        return;
+    }
+    if (op == L"previewRainmeter") {
+        const double index = m[L"index"].Num(-1);
+        if (std::isfinite(index) && index >= 0 && index < rainmeterOriginals_.size() && std::floor(index) == index)
+            PreviewRainmeter((size_t)index);
+        return;
+    }
     if(op==L"finishRainmeter"){
         const double index=m[L"index"].Num(-1);if(!std::isfinite(index)||index<0||index>=rainmeterSkins_.size()||std::floor(index)!=index)return;
+        if (rainmeter::IsAuxiliaryConfig(rainmeterSkins_[(size_t)index].source)) {Problem(i18n::Tr("rainmeter.catalog.auxiliary_blocked"));return;}
         const auto path=rainmeterDir_+L"\\converted.xml";
         if(WriteBytes(path,rainmeterSkins_[(size_t)index].xml))ImportComponent(true,path);else Problem(i18n::Tr("maintenance.failed"));
         ClearRainmeter();return;
@@ -1470,6 +1616,12 @@ void Host::OnMessage(const json::Value &m) {
         const int copied = library_.CopyComponents(targets);
         if (copied < 0) Problem(i18n::Tr("msg.components_too_large"));
         else if (copied > 0 && Save()) {
+            std::set<std::wstring> copiedRaw;
+            bool ok=true;
+            for (const auto &target : targets)
+                if (target!=library_.open() && library_.Entry(target) && copiedRaw.insert(target).second)
+                    ok=CopyRainmeterEntries(library_.open(),target)&&ok;
+            if (!ok) { Problem(i18n::Tr("maintenance.failed"));SendState();return; }
             const ThemeEntry *one = nullptr;
             for (const std::wstring &t : targets)
                 if (copied == 1 && t != library_.open() && (one = library_.Entry(t))) break;
@@ -1937,9 +2089,107 @@ void Host::ImportWorkshop(const json::Value &ids, bool wallpaper) {
 }
 
 void Host::ClearRainmeter() {
+    rainmeterCatalogLive_.reset();rainmeterCatalogIds_.clear();
+    if (rainmeterPreviewJob_) { CloseHandle(rainmeterPreviewJob_); rainmeterPreviewJob_ = nullptr; }
+    rainmeterOriginals_.clear();
     rainmeterSkins_.clear();
     if(!rainmeterDir_.empty())secure::RemoveTree(rainmeterDir_);
     rainmeterDir_.clear();
+}
+
+void Host::PreviewRainmeter(size_t index) {
+    if (index >= rainmeterOriginals_.size() || RefuseWhileBusy()) return;
+    if (machine::IsElevated()) { Problem(i18n::Tr("rainmeter.preview.elevated")); return; }
+    if (rainmeterPreviewJob_) { CloseHandle(rainmeterPreviewJob_); rainmeterPreviewJob_ = nullptr; }
+    const auto &skin = rainmeterOriginals_[index];
+    StartRainmeterPreview(skin.file,skin.root);
+}
+
+void Host::StartRainmeterPreview(const std::wstring &file, const std::wstring &root) {
+    if (machine::IsElevated()) { Problem(i18n::Tr("rainmeter.preview.elevated")); return; }
+    if (rainmeterPreviewJob_) { CloseHandle(rainmeterPreviewJob_); rainmeterPreviewJob_=nullptr; }
+    if (rainmeterDir_.empty()) rainmeterDir_=staging::NewImportDir();
+    if (rainmeterDir_.empty()) { Problem(i18n::Tr("maintenance.failed"));return; }
+    const auto module = paths::ModuleDir();
+    const auto exe = module + L"\\rainmeter_preview.exe";
+    const auto session = rainmeterDir_ + L"\\preview-" + RandomHex(8);
+    const auto quote = [](const std::wstring &argument) { return L"\"" + argument + L"\""; };
+    std::wstring command = quote(exe) + L" --skin " + quote(module + L"\\runtime\\rainmeter") +
+        L" " + quote(file) + L" " + quote(root) + L" " + quote(session);
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
+        if (job) CloseHandle(job);
+        Problem(i18n::Tr("rainmeter.preview.failed")); return;
+    }
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION child{};
+    if (!CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED,
+                        nullptr, module.c_str(), &startup, &child)) {
+        CloseHandle(job); Problem(i18n::Tr("rainmeter.preview.failed")); return;
+    }
+    const bool started = AssignProcessToJobObject(job, child.hProcess) && ResumeThread(child.hThread) != DWORD(-1);
+    if (!started) TerminateProcess(child.hProcess, 1);
+    CloseHandle(child.hThread); CloseHandle(child.hProcess);
+    if (started) rainmeterPreviewJob_ = job;
+    else { CloseHandle(job); Problem(i18n::Tr("rainmeter.preview.failed")); }
+}
+
+void Host::SaveOriginalRainmeter(size_t index,const std::wstring &name,bool layout) {
+    if (index>=rainmeterOriginals_.size() || RefuseWhileBusy() || library_.open().empty()) return;
+    if (rainmeterOriginals_[index].auxiliary) {Problem(i18n::Tr("rainmeter.catalog.auxiliary_blocked"));return;}
+    if (machine::IsElevated()) { Problem(i18n::Tr("rainmeter.preview.elevated"));return; }
+    if (RainmeterEntries(library_.open()).size()>=16) { Problem(i18n::Tr("rainmeter.limit"));return; }
+    auto skin=rainmeterOriginals_[index];
+    if (!name.empty() && name.size()<=128) skin.name=name;
+    std::vector<rainmeter::OriginalSkin> selected;
+    if (layout) {
+        for (const auto &item : rainmeterOriginals_)
+            if (item.layoutActive && !item.auxiliary) selected.push_back(item);
+    } else selected.push_back(skin);
+    if (selected.empty() || RainmeterEntries(library_.open()).size()+selected.size()>16) {
+        Problem(i18n::Tr("rainmeter.limit"));return;
+    }
+    const double canvasWidth=GetSystemMetrics(SM_CXSCREEN),canvasHeight=GetSystemMetrics(SM_CYSCREEN);
+    const auto theme=library_.open(), engine=paths::ModuleDir()+L"runtime\\rainmeter";
+    importing_=true;cancel_=false;rainmeterSaving_=true;
+    rainmeterSavedId_.clear();rainmeterSavedIds_.clear();rainmeterSaveError_.clear();
+    Busy(i18n::Tr("rainmeter.saving"),-1);
+    worker_=std::thread([this,selected,theme,engine,layout,canvasWidth,canvasHeight] {
+        for (const auto &item : selected) {
+            std::wstring id;
+            if (!SaveRainmeterEntry(engine,item.file,item.root,item.name,theme,&id,&rainmeterSaveError_,[this]{return !cancel_.load();})) break;
+            rainmeterSavedIds_.push_back(id);
+            if (layout) {
+                const auto saved=RainmeterEntries(theme);
+                auto entry=std::find_if(saved.begin(),saved.end(),[&](const auto &value){return value.id==id;});
+                if (entry==saved.end()) {rainmeterSaveError_=L"Cannot read saved layout entry";break;}
+                auto placed=*entry;
+                placed.layoutX=item.layoutX;placed.layoutY=item.layoutY;
+                placed.canvasWidth=canvasWidth;placed.canvasHeight=canvasHeight;
+                if (!PlaceRainmeterEntry(placed)) {rainmeterSaveError_=L"Cannot save skin layout";break;}
+            }
+        }
+        if (!rainmeterSaveError_.empty() || cancel_ || rainmeterSavedIds_.size()!=selected.size()) {
+            for (const auto &id : rainmeterSavedIds_) RemoveRainmeterEntry(id);
+            rainmeterSavedIds_.clear();
+        } else rainmeterSavedId_=rainmeterSavedIds_.front();
+        PostMessageW(hwnd_,kRainmeterSaved,0,0);
+    });
+}
+void Host::FinishOriginalRainmeter() {
+    if (worker_.joinable()) worker_.join();
+    rainmeterSaving_=false;importing_=false;Busy(L"",0);
+    if (cancel_ || !IsWindow(hwnd_)) {
+        for (const auto &id : rainmeterSavedIds_) RemoveRainmeterEntry(id);
+        ClearRainmeter();return;
+    }
+    if (rainmeterSavedId_.empty()) { Problem(rainmeterSaveError_);return; }
+    SendState();
+    json::Writer message;
+    message.BeginObject().Member(L"type",L"rainmeterSaved").EndObject();Send(message);
+    Toast(i18n::Tr("rainmeter.saved"));
 }
 
 void Host::ImportRainmeter() {
@@ -1953,7 +2203,7 @@ void Host::ImportRainmeter() {
     rainmeterResult_={};
     worker_=std::thread([this,path,dir=rainmeterDir_]{
         try {
-            rainmeterResult_=rainmeter::Read(path,dir,[this]{return !cancel_.load();});
+            rainmeterResult_=rainmeter::Read(path,dir,[this]{return !cancel_.load();},true);
         } catch(const std::exception &) {
             rainmeterResult_.error=L"Unable to read this skin package.";
         }
@@ -1969,8 +2219,19 @@ void Host::FinishRainmeter() {
     if(cancel_||!IsWindow(hwnd_)){ClearRainmeter();return;}
     if(!result.error.empty()){const auto why=result.error;ClearRainmeter();Problem(i18n::Tr("rainmeter.failed",{{L"why",why}}));return;}
     rainmeterSkins_=std::move(result.components);
+    rainmeterOriginals_=std::move(result.originals);
+    rainmeterCatalogIds_.clear();
+    for (size_t i=0;i<rainmeterOriginals_.size();++i) rainmeterCatalogIds_.push_back(RandomHex(8));
     json::Writer w;w.BeginObject().Member(L"type",L"rainmeter").Member(L"skipped",(int)result.rejected.size()).Key(L"skins").BeginArray();
     for(size_t i=0;i<rainmeterSkins_.size();++i){const auto &skin=rainmeterSkins_[i];w.BeginObject().Member(L"index",(int)i).Member(L"name",skin.name).Member(L"author",skin.author).Member(L"source",skin.source).Member(L"partial",!skin.note.empty()).Member(L"omitted",skin.note).EndObject();}
+    w.EndArray().Key(L"originals").BeginArray();
+    for (size_t i = 0; i < rainmeterOriginals_.size(); ++i) {
+        const auto &skin = rainmeterOriginals_[i];
+        w.BeginObject().Member(L"index", (int)i).Member(L"name", skin.name).Member(L"source", skin.source)
+            .Member(L"kind",skin.kind).Member(L"auxiliary",skin.auxiliary).Member(L"layoutActive",skin.layoutActive).Member(L"token",rainmeterCatalogIds_[i]).EndObject();
+    }
+    w.EndArray().Key(L"layoutWarnings").BeginArray();
+    for (const auto &item : result.layoutWarnings) w.String(item);
     w.EndArray().Key(L"rejected").BeginArray();
     for(const auto &item:result.rejected){const auto split=item.rfind(L'|');w.BeginObject().Member(L"source",item.substr(0,split)).Member(L"reason",split==item.npos?L"clock":item.substr(split+1)).EndObject();}
     w.EndArray().EndObject();Send(w);
@@ -2060,7 +2321,9 @@ void Host::CopyTheme(const std::wstring &id, const std::wstring &name) {
     // The copy is the theme as it shows now, with its edits made part of it.
     theme::Theme t = library_.Edited(id);
     t.name = name;
-    if (CommitTheme(t).empty()) return;
+    const auto added=CommitTheme(t);
+    if (added.empty()) return;
+    if (!CopyRainmeterEntries(id,added)) Problem(i18n::Tr("maintenance.failed"));
     library_.Reload();
     Toast(i18n::Tr("msg.created", {{L"name", name}}));
     SendState();
@@ -2075,6 +2338,7 @@ void Host::RenameTheme(const std::wstring &id, const std::wstring &name) {
     t.name = name;
     const std::wstring added = CommitTheme(t, L" --remove-theme " + id);
     if (added.empty()) return;
+    if (!MoveRainmeterEntries(id,added)) Problem(i18n::Tr("maintenance.failed"));
     if (!ThemeExists(id)) library_.Move(id, added);
     Save();
     library_.Reload();
@@ -2097,6 +2361,7 @@ void Host::RemoveTheme(const std::wstring &id) {
     const int code = commit::RunElevated(hwnd_, args);
     const bool gone = code != commit::kDeclined && !ThemeExists(id);
     if (gone) {
+        RemoveRainmeterEntries(id);
         library_.Forget(id);
         Save();
     }
@@ -2113,6 +2378,7 @@ void Host::RemoveTheme(const std::wstring &id) {
 
 void Host::ExportTheme(const std::wstring &id) {
     if (RefuseWhileBusy()) return;
+    if (!RainmeterEntries(id).empty()) { Problem(i18n::Tr("rainmeter.export.pending"));return; }
     const ThemeEntry *e = library_.Entry(id);
     if (!e) return;
     const std::wstring name = e->builtIn ? i18n::Label(e->name) : e->name;

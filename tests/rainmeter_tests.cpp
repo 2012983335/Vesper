@@ -7,7 +7,20 @@
 #include "animelogon/text.h"
 #include "animelogon/skinimage.h"
 #include <windows.h>
+#include <filesystem>
+#include <fstream>
 using namespace animelogon;
+TEST(RainmeterOriginalReaderReportsEmptyAndMissingInputs) {
+    namespace fs=std::filesystem;
+    wchar_t temporary[MAX_PATH]{};CHECK(GetTempPathW(MAX_PATH,temporary)>0);
+    const auto root=fs::path(temporary)/(L"Vesper-empty-skin-"+RandomHex(8));
+    fs::create_directories(root);std::ofstream(root/L"empty.ini");
+    const auto empty=rainmeter::Read((root/L"empty.ini").wstring(),root.wstring(),{},true);
+    CHECK(!empty.error.empty() && empty.originals.empty());
+    const auto missing=rainmeter::Read((root/L"missing.ini").wstring(),root.wstring(),{},true);
+    CHECK(!missing.error.empty() && missing.originals.empty());
+    secure::RemoveTree(root.wstring());
+}
 namespace {
 const wchar_t *sample=LR"ini(
 [Metadata]

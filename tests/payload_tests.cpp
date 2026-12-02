@@ -75,7 +75,7 @@ TEST(PayloadTableNamesEachFileOncePerMachine) {
         CHECK(std::find(ids.begin(), ids.end(), f.id) == ids.end());
         ids.push_back(f.id);
         if (f.kind == payload::Kind::Program && !Contains(machines, f.machine)) machines.push_back(f.machine);
-        if (f.kind != payload::Kind::Program) CHECK(f.machine == 0);
+        if (f.kind != payload::Kind::Program && f.kind != payload::Kind::Runtime) CHECK(f.machine == 0);
         for (const payload::File &g : files)
             if (&g != &f && g.kind == f.kind && g.machine == f.machine) CHECK(_wcsicmp(g.name, f.name) != 0);
     }
@@ -124,9 +124,9 @@ TEST(InstallExeCarriesWhatTheTableLists) {
         DWORD size = 0;
         CHECK(payload::Bytes(f.name, f.kind == payload::Kind::Program ? f.machine : payload::OwnMachine(), &data, &size, m));
         if (!data) continue;
-        if (f.kind == payload::Kind::Program) {
+        if (f.kind == payload::Kind::Program || f.kind == payload::Kind::Runtime) {
             CHECK(ImageMachine(data, size) == f.machine);
-            if (f.machine == payload::OwnMachine()) {
+            if (f.machine == payload::OwnMachine() || f.kind == payload::Kind::Runtime) {
                 const std::vector<BYTE> built = ReadFileAll(bin + L"\\" + f.name);
                 CHECK(built.size() == size && memcmp(built.data(), data, size) == 0);
             }

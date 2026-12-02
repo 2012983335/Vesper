@@ -50,6 +50,10 @@ animelogon_add_executable(app WIN32 LOCALES
         src/library.cpp
         src/livespectrum.cpp
         src/pictures.cpp
+        src/rainmeterlibrary.cpp
+        src/rainmeterlive.cpp
+        ${config_src}/rainmeterruntime.cpp
+        ${config_src}/rainmetersession.cpp
         src/json.cpp
         src/resources.cpp
         src/steam_client.cpp

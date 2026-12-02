@@ -1,3 +1,4 @@
+import {RainmeterProperties} from './RainmeterProperties';
 // The panel beside the picture, where a theme is edited on its own page. It shows one level at a
 // time, as the selection says: the wallpaper and the list of components; one component; one part
 // of it (Components / Clock / Time). The breadcrumbs at its top go back up. Each level is a few
@@ -174,7 +175,7 @@ function Overview() {
               write={(v, gesture) => edit('brightness', { value: v, ...(gesture ? { gesture } : {}) })}
               onReset={() => edit('brightness', { value: t.ownBrightness })} />
             <NumberField id="wp-blur" label={tr('inspector.blur')} detail={tr('inspector.blur.detail')} min={0} max={5} step={0.1}
-              value={String(t.blur)} modified={t.blurModified} view={{ factor: 1, digits: 1, unit: () => tr('unit.screen_height') }}
+              value={String(t.blur)} modified={t.blurModified} view={{ factor: 1, digits: 1, unit: () => tr('unit.intensity') }}
               write={(v, gesture) => edit('blur', { value: v, ...(gesture ? { gesture } : {}) })}
               onReset={() => edit('blur', { value: t.ownBlur })} />
             {scene && scene.settings.map(st => <SettingField key={st.id} instId="wallpaper" setting={st} onReset={() => clearValues('wallpaper', [st.id])} />)}
@@ -212,12 +213,25 @@ function Overview() {
             </div>
           ))}
         </div>
+        {s.rainmeterEntries.map(entry=><details key={entry.id} className="inote">
+          <summary>{entry.name}</summary>
+          <RainmeterProperties id={entry.id} properties={entry.properties||[]}/>
+          <Switch checked={entry.visible} label={tr('inspector.show_named',{name:entry.name})}
+            onChange={visible=>send('placeSavedRainmeter',{id:entry.id,visible})}/>
+          <div className="props">
+            {(['x','y','size'] as const).map(key=><NumberField key={key} id={`rainmeter-${entry.id}-${key}`}
+              label={tr(key==='x'?'rainmeter.x':key==='y'?'rainmeter.y':'rainmeter.size')}
+              min={key==='size'?1:0} max={100} step={1} value={String(entry[key])} modified={entry[key] !== (key==='size'?20:50)}
+              view={{factor:1,digits:0,unit:()=>'%'}} write={value=>send('placeSavedRainmeter',{id:entry.id,[key]:value})}
+              onReset={()=>send('placeSavedRainmeter',{id:entry.id,[key]:key==='size'?20:50})}/>) }
+          </div>
+        </details>)}
         <div className="adds">
           <Button size="sm" variant="ghost" icon={<Add16Regular />} disabled={full} onClick={() => openDialog({ kind: 'addComponent' })}>{tr('inspector.add')}</Button>
           {/* The same components on other themes, which keep their own wallpapers. Once: they do
               not follow later edits. */}
           {others && (
-            <Button size="sm" variant="ghost" icon={<CopyArrowRight16Regular />} disabled={!t.instances.length} onClick={() => openDialog({ kind: 'copyComponents' })}>{tr('inspector.copy_components')}</Button>
+              <Button size="sm" variant="ghost" icon={<CopyArrowRight16Regular />} disabled={!t.instances.length&&!s.rainmeterEntries.length} onClick={() => openDialog({ kind: 'copyComponents' })}>{tr('inspector.copy_components')}</Button>
           )}
         </div>
         {full && <p className="inote">{tr('inspector.full')}</p>}

@@ -1,6 +1,9 @@
 add_executable(animelogon_tests rainmeter_tests.cpp ${PROJECT_SOURCE_DIR}/config/src/rainmeter.cpp playlist_tests.cpp ${PROJECT_SOURCE_DIR}/app/src/maintenance.cpp common_tests.cpp clock_tests.cpp skin_tests.cpp wake_tests.cpp data_tests.cpp
                                theme_tests.cpp resolve_tests.cpp motion_tests.cpp)
 target_sources(animelogon_tests PRIVATE image_tests.cpp package_tests.cpp look_tests.cpp)
+target_sources(animelogon_tests PRIVATE raster_tests.cpp)
+target_sources(animelogon_tests PRIVATE rainmeter_library_tests.cpp ${PROJECT_SOURCE_DIR}/app/src/rainmeterlibrary.cpp
+    ${PROJECT_SOURCE_DIR}/config/src/rainmetersession.cpp)
 # The wallpaper blur on the graphics card against the same blur on the processor, on WARP.
 include(${PROJECT_SOURCE_DIR}/cmake/CompileShader.cmake)
 target_sources(animelogon_tests PRIVATE gpublur_tests.cpp ${PROJECT_SOURCE_DIR}/overlay/src/gpublur.cpp)

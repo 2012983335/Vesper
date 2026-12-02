@@ -724,13 +724,15 @@ LiveEnd GoLiveOnce(Presenter &presenter, Scenes &scenes, const Options &opt, HIN
     int layerReady = 0;  // 1 the layer is up, -1 it could not be, 0 not tried
     const animelogon::RegionalFormat format = clocktext::UserFormat();
     auto setUpComponents = [&] {
-        bool any = false;
+        bool any = settings.components;
         for (const plan::Display *d : shown) any = any || !d->components.empty();
         if (!any) return;
         if (!layerReady) layerReady = layer.Init(presenter.device()) ? 1 : -1;
         if (layerReady < 0) return;
         std::vector<std::vector<size_t>> perTarget(targets.size());
+        std::vector<std::wstring> rasterThemes;
         for (size_t i = 0; i < shown.size(); ++i) {
+            rasterThemes.push_back(shown[i]->themeId);
             for (const plan::Component &c : shown[i]->components) {
                 auto it = byKey.find(c.key);
                 if (it == byKey.end()) {
@@ -744,7 +746,8 @@ LiveEnd GoLiveOnce(Presenter &presenter, Scenes &scenes, const Options &opt, HIN
                 if (it->second != kNone) perTarget[i].push_back(it->second);
             }
         }
-        withComponents = layer.size() > 0;
+        layer.SetRaster(g_overlay.session,rasterThemes);
+        withComponents = settings.components || layer.size() > 0;
         if (withComponents) presenter.SetComponents(&layer, perTarget);
     };
     Beat();

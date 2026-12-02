@@ -1,3 +1,4 @@
+import {RainmeterLayers} from '../RainmeterLayers';
 // The lock screen as it will behave, full window: the still covers the screen at once, a video
 // wallpaper starts over it, and the components come in last. A key or a click "wakes" it: all of
 // that fades out over a sketch of the Windows sign-in screen (on a wall of displays, over the main
@@ -229,6 +230,7 @@ export function LockPreview({ theme: id, ratio }: { theme: string; ratio?: numbe
   const close = () => setState({ lock: null });
 
   useEffect(() => {
+    send('rainmeterLockPreview',{theme:id});
     send('fullscreen', { enabled: true });
     root.current?.focus();
     if (!calm()) root.current?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'linear' });
@@ -253,6 +255,7 @@ export function LockPreview({ theme: id, ratio }: { theme: string; ratio?: numbe
       document.removeEventListener('pointermove', pointer);
       clearTimeout(timer);
       send('fullscreen', { enabled: false });
+      send('rainmeterLockPreview',{theme:''});
     };
   }, []);
 
@@ -285,6 +288,7 @@ export function LockPreview({ theme: id, ratio }: { theme: string; ratio?: numbe
               style={fade(started, 0)} />
           )}
           {parts?.map(p => <EnteringPart key={p.part} p={p} go={go} woke={false} leave={0} />)}
+          <RainmeterLayers theme={id}/>
         </div>
       </div>
       <div className="lock-hint">{woke ? tr('lock.hint.awake') : tr('lock.hint.wake')}</div>

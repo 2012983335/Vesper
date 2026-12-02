@@ -14,6 +14,7 @@
 //   media.position-ms=, media.duration-ms=                    whole milliseconds
 //   media.rate-permille=                                      1000 is normal speed
 //   media.at=                                                 UTC FILETIME ticks of the position
+//   raster=<32 lowercase hex digits>                         service-only pixel channel
 // Anything else is refused, as is any value out of shape or range.
 #pragma once
 
@@ -29,10 +30,12 @@ namespace animelogon::live {
 constexpr const wchar_t *kPipeName = L"\\\\.\\pipe\\Vesper.Data";
 // The longest message or file. A message longer than this is refused whole.
 constexpr size_t kMaxBytes = 8 * 1024;
+inline std::wstring AgentStopName(DWORD pid) { return L"Global\\Vesper.Agent.Stop."+std::to_wstring(pid); }
 
 struct Live {
     DWORD session = 0xFFFFFFFF;  // 0xFFFFFFFF: none given
     data::Media media;
+    std::wstring raster;  // service-created random channel, never supplied by the user agent
 };
 
 // %ProgramData%\Vesper\live.ini
