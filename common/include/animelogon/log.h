@@ -11,6 +11,7 @@ namespace animelogon::log {
 void Open(const std::wstring &path);
 void RecordCrash(EXCEPTION_POINTERS *exception);
 void InstallCrashHandler();
+std::wstring Redact(std::wstring text);
 
 void Write(const wchar_t *format, ...);
 

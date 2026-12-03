@@ -11,12 +11,27 @@ int wmain(int argc,wchar_t **argv) {
     const bool gradient=argc==4 && std::wstring(argv[3])==L"--gradient";
     const bool properties=argc==4 && std::wstring(argv[3])==L"--properties";
     const bool expectDiagnostic=argc==4 && std::wstring(argv[3])==L"--expect-diagnostic";
-    if (argc!=3 && argc!=5 && !expectDiagnostic && !properties && !gradient) return 2;
+    const bool hang=argc==4 && std::wstring(argv[3])==L"--hang";
+    const bool sample=argc==4 && std::wstring(argv[3])==L"--sample";
+    if (argc!=3 && argc!=5 && !expectDiagnostic && !properties && !gradient && !hang && !sample) return 2;
     animelogon::paths::UseSandbox(argv[1]);
     animelogon::log::Open((std::filesystem::path(argv[1])/L"recovery.log").wstring());
     const auto entries=app::RainmeterEntries(argv[2]);
-    if (entries.empty()) return 3;
-    app::RainmeterLive live;live.SetEntries({entries.front()});
+    if (entries.empty() && !sample) return 3;
+    app::RainmeterLive live;live.SetEntries(entries.empty()?entries:std::vector<app::RainmeterEntry>{entries.front()});
+    if (sample) {
+        unsigned frames=0;
+        const auto began=GetTickCount64();
+        while (GetTickCount64()-began<30000) {
+            rainmeter::Frame frame;
+            if (!entries.empty() && live.Read(entries.front().id,&frame,nullptr)) ++frames;
+            Sleep(100);
+        }
+        live.SetEntries({});
+        Sleep(3000);
+        std::cout<<"entries="<<entries.size()<<" frame reads="<<frames<<"\n";
+        return entries.empty() || frames?0:16;
+    }
     const auto waitFrame=[&] {
         const auto began=GetTickCount64();
         std::wstring lastError;
@@ -80,6 +95,34 @@ int wmain(int argc,wchar_t **argv) {
     } while (Process32NextW(snapshot,&process));
     CloseHandle(snapshot);
     if (!child) return 5;
+    if (hang) {
+        struct Control { DWORD child, thread; } control{child,0};
+        EnumWindows([](HWND window,LPARAM arg)->BOOL {
+            auto &control=*reinterpret_cast<Control *>(arg);
+            DWORD owner=0;
+            const DWORD thread=GetWindowThreadProcessId(window,&owner);
+            wchar_t name[64]{};
+            if (owner!=control.child || !GetClassNameW(window,name,64) || wcscmp(name,L"DummyRainWClass")) return TRUE;
+            control.thread=thread;
+            return FALSE;
+        },reinterpret_cast<LPARAM>(&control));
+        HANDLE thread=OpenThread(THREAD_SUSPEND_RESUME|THREAD_QUERY_LIMITED_INFORMATION,FALSE,control.thread);
+        if (!thread) return 13;
+        const bool suspended=GetProcessIdOfThread(thread)==child && SuspendThread(thread)!=DWORD(-1);
+        CloseHandle(thread);
+        if (!suspended) return 13;
+        const auto began=GetTickCount64();
+        while (GetTickCount64()-began<10000) {
+            std::wstring error;
+            if (!live.Read(entries.front().id,nullptr,&error) && error.find(L"stopped responding")!=error.npos) {
+                if (!waitFrame()) return 14;
+                std::cout<<"PASS: private UI thread hung, stale frame cleared and replacement rendered\n";
+                return 0;
+            }
+            Sleep(25);
+        }
+        return 15;
+    }
     HANDLE modules=CreateToolhelp32Snapshot(TH32CS_SNAPMODULE|TH32CS_SNAPMODULE32,child);
     MODULEENTRY32W module{sizeof(module)};
     if (Module32FirstW(modules,&module)) do {

@@ -39,19 +39,24 @@ struct Value {
     std::vector<BYTE> data;
 };
 
-Value ReadValue(const wchar_t *key, const wchar_t *name) {
+Value ReadValue(const wchar_t *key, const wchar_t *name, DWORD *error = nullptr) {
     Value v;
     HKEY h = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, key, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h) != ERROR_SUCCESS) return v;
+    const DWORD opened = RegOpenKeyExW(HKEY_LOCAL_MACHINE, key, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h);
+    if (error) *error = opened;
+    if (opened != ERROR_SUCCESS) return v;
     DWORD size = 0;
-    if (RegQueryValueExW(h, name, nullptr, &v.type, nullptr, &size) == ERROR_SUCCESS) {
+    DWORD status = RegQueryValueExW(h, name, nullptr, &v.type, nullptr, &size);
+    if (status == ERROR_SUCCESS) {
         v.data.resize(size);
-        if (RegQueryValueExW(h, name, nullptr, &v.type, v.data.data(), &size) == ERROR_SUCCESS) {
+        status = RegQueryValueExW(h, name, nullptr, &v.type, v.data.data(), &size);
+        if (status == ERROR_SUCCESS) {
             v.data.resize(size);
             v.present = true;
         }
     }
     RegCloseKey(h);
+    if (error) *error = status;
     return v;
 }
 
@@ -109,38 +114,80 @@ const TrackedKey kTrackedKeys[] = {
 };
 
 // The original value is recorded once; later changes by Vesper do not overwrite it.
+bool Missing(DWORD status) {
+    return status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND;
+}
+
+DWORD FlushJournal() {
+    HKEY key = nullptr;
+    DWORD status = RegOpenKeyExW(HKEY_LOCAL_MACHINE, kRestoreKey, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &key);
+    if (status == ERROR_SUCCESS) {
+        status = RegFlushKey(key);
+        RegCloseKey(key);
+    }
+    return status;
+}
+
+DWORD ReadMarker(const std::wstring &name, bool &present, DWORD &number) {
+    DWORD status = ERROR_SUCCESS;
+    const Value value = ReadValue(kRestoreKey, name.c_str(), &status);
+    present = value.present;
+    if (Missing(status)) return ERROR_SUCCESS;
+    if (status != ERROR_SUCCESS) return status;
+    return AsDword(value, &number) && value.data.size() == sizeof(DWORD) && number <= 1
+        ? ERROR_SUCCESS : ERROR_INVALID_DATA;
+}
+
 DWORD Remember(const Tracked &t) {
     const std::wstring marker = std::wstring(t.tag) + L".Recorded";
     DWORD recorded = 0;
-    if (AsDword(ReadValue(kRestoreKey, marker.c_str()), &recorded) && recorded) return ERROR_SUCCESS;
-    const Value v = ReadValue(t.key, t.value);
+    bool present = false;
+    const DWORD status = ReadMarker(marker, present, recorded);
+    if (status != ERROR_SUCCESS) return status;
+    if (present && recorded) return FlushJournal();
+    DWORD readError = ERROR_SUCCESS;
+    const Value v = ReadValue(t.key, t.value, &readError);
+    if (readError != ERROR_SUCCESS && readError != ERROR_FILE_NOT_FOUND && readError != ERROR_PATH_NOT_FOUND)
+        return readError;
     const DWORD e = v.present ? WriteValue(kRestoreKey, t.tag, v.type, v.data.data(), (DWORD)v.data.size())
                               : DeleteValue(kRestoreKey, t.tag);
-    return e == ERROR_SUCCESS ? WriteDword(kRestoreKey, marker.c_str(), 1) : e;
+    if (e != ERROR_SUCCESS) return e;
+    const DWORD recordedResult = WriteDword(kRestoreKey, marker.c_str(), 1);
+    if (recordedResult != ERROR_SUCCESS) return recordedResult;
+    return FlushJournal();
 }
 
 DWORD RememberKey(const TrackedKey &k) {
     const std::wstring marker = std::wstring(k.tag) + L".KeyExisted";
-    if (ReadValue(kRestoreKey, marker.c_str()).present) return ERROR_SUCCESS;
+    bool present = false;
+    DWORD existed = 0;
+    const DWORD status = ReadMarker(marker, present, existed);
+    if (status != ERROR_SUCCESS || present) return status;
     HKEY h = nullptr;
     const LSTATUS e = RegOpenKeyExW(HKEY_LOCAL_MACHINE, k.key, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h);
     if (e == ERROR_SUCCESS) RegCloseKey(h);
-    else if (e != ERROR_FILE_NOT_FOUND) return (DWORD)e;
-    return WriteDword(kRestoreKey, marker.c_str(), e == ERROR_SUCCESS ? 1 : 0);
+    else if (!Missing(e)) return (DWORD)e;
+    const DWORD saved = WriteDword(kRestoreKey, marker.c_str(), e == ERROR_SUCCESS ? 1 : 0);
+    return saved == ERROR_SUCCESS ? FlushJournal() : saved;
 }
 
 DWORD RestoreKey(const TrackedKey &k) {
     const std::wstring marker = std::wstring(k.tag) + L".KeyExisted";
     DWORD existed = 1;
-    if (!AsDword(ReadValue(kRestoreKey, marker.c_str()), &existed)) return ERROR_SUCCESS;
+    bool present = false;
+    const DWORD status = ReadMarker(marker, present, existed);
+    if (status != ERROR_SUCCESS || !present) return status;
     if (!existed) {
         HKEY h = nullptr;
-        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, k.key, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h) == ERROR_SUCCESS) {
+        const DWORD opened = RegOpenKeyExW(HKEY_LOCAL_MACHINE, k.key, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h);
+        if (opened != ERROR_SUCCESS && !Missing(opened)) return opened;
+        if (opened == ERROR_SUCCESS) {
             DWORD subkeys = 0, values = 0;
             const LSTATUS q = RegQueryInfoKeyW(h, nullptr, nullptr, nullptr, &subkeys, nullptr, nullptr, &values,
                                                nullptr, nullptr, nullptr, nullptr);
             RegCloseKey(h);
-            if (q == ERROR_SUCCESS && !subkeys && !values) {
+            if (q != ERROR_SUCCESS) return q;
+            if (!subkeys && !values) {
                 const LSTATUS e = RegDeleteKeyExW(HKEY_LOCAL_MACHINE, k.key, KEY_WOW64_64KEY, 0);
                 if (e != ERROR_SUCCESS && e != ERROR_FILE_NOT_FOUND) return (DWORD)e;
             }
@@ -152,14 +199,30 @@ DWORD RestoreKey(const TrackedKey &k) {
 DWORD Restore(const Tracked &t) {
     const std::wstring marker = std::wstring(t.tag) + L".Recorded";
     DWORD recorded = 0;
-    if (!AsDword(ReadValue(kRestoreKey, marker.c_str()), &recorded) || !recorded) return ERROR_SUCCESS;
-    const Value original = ReadValue(kRestoreKey, t.tag);
+    bool present = false;
+    const DWORD status = ReadMarker(marker, present, recorded);
+    if (status != ERROR_SUCCESS || !present || !recorded) return status;
+    DWORD read = ERROR_SUCCESS;
+    const Value original = ReadValue(kRestoreKey, t.tag, &read);
+    if (read != ERROR_SUCCESS && !Missing(read)) return read;
     const DWORD e = original.present
                         ? WriteValue(t.key, t.value, original.type, original.data.data(), (DWORD)original.data.size())
                         : DeleteValue(t.key, t.value);
     if (e == ERROR_SUCCESS) {
-        DeleteValue(kRestoreKey, t.tag);
-        DeleteValue(kRestoreKey, marker.c_str());
+        // Commit completion before discarding the original. A retry must never interpret
+        // an interrupted cleanup as an originally absent Windows value.
+        HKEY target = nullptr;
+        DWORD flushed = RegOpenKeyExW(HKEY_LOCAL_MACHINE, t.key, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &target);
+        if (flushed == ERROR_SUCCESS) {
+            flushed = RegFlushKey(target);
+            RegCloseKey(target);
+        } else if (!original.present && (flushed == ERROR_FILE_NOT_FOUND || flushed == ERROR_PATH_NOT_FOUND)) flushed = ERROR_SUCCESS;
+        if (flushed != ERROR_SUCCESS) return flushed;
+        const DWORD cleared = DeleteValue(kRestoreKey, marker.c_str());
+        if (cleared != ERROR_SUCCESS) return cleared;
+        const DWORD committed = FlushJournal();
+        if (committed != ERROR_SUCCESS) return committed;
+        return DeleteValue(kRestoreKey, t.tag);
     }
     return e;
 }
@@ -174,41 +237,40 @@ std::wstring LockScreenKey(const std::wstring &sid) {
 
 // The accounts Windows keeps the setting for: local and domain users, and SYSTEM's own,
 // which the sign-in screen falls back to.
-std::vector<std::wstring> ProtectedSids() {
-    std::vector<std::wstring> sids;
+DWORD ProtectedSids(std::vector<std::wstring> &sids) {
     HKEY h = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kProtectedKey, 0, KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &h) !=
-        ERROR_SUCCESS)
-        return sids;
+    DWORD status = RegOpenKeyExW(HKEY_LOCAL_MACHINE, kProtectedKey, 0, KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &h);
+    if (status != ERROR_SUCCESS) return Missing(status) ? ERROR_SUCCESS : status;
     wchar_t name[256];
     for (DWORD i = 0;; ++i) {
         DWORD n = ARRAYSIZE(name);
-        if (RegEnumKeyExW(h, i, name, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+        status = RegEnumKeyExW(h, i, name, &n, nullptr, nullptr, nullptr, nullptr);
+        if (status != ERROR_SUCCESS) break;
         const std::wstring sid(name, n);
         if (sid == L"S-1-5-18" || sid.rfind(L"S-1-5-21-", 0) == 0) sids.push_back(sid);
     }
     RegCloseKey(h);
-    return sids;
+    return status == ERROR_NO_MORE_ITEMS ? ERROR_SUCCESS : status;
 }
 
 // Restore-key values recording a sign-in background setting, by SID.
-std::vector<std::wstring> RecordedSignInSids() {
-    std::vector<std::wstring> sids;
+DWORD RecordedSignInSids(std::vector<std::wstring> &sids) {
     HKEY h = nullptr;
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, kRestoreKey, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h) != ERROR_SUCCESS)
-        return sids;
+    DWORD status = RegOpenKeyExW(HKEY_LOCAL_MACHINE, kRestoreKey, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &h);
+    if (status != ERROR_SUCCESS) return Missing(status) ? ERROR_SUCCESS : status;
     const std::wstring prefix = kSignInTag, suffix = L".Recorded";
     wchar_t name[512];
     for (DWORD i = 0;; ++i) {
         DWORD n = ARRAYSIZE(name);
-        if (RegEnumValueW(h, i, name, &n, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+        status = RegEnumValueW(h, i, name, &n, nullptr, nullptr, nullptr, nullptr);
+        if (status != ERROR_SUCCESS) break;
         const std::wstring v(name, n);
         if (v.size() > prefix.size() + suffix.size() && v.rfind(prefix, 0) == 0 &&
             v.compare(v.size() - suffix.size(), suffix.size(), suffix) == 0)
             sids.push_back(v.substr(prefix.size(), v.size() - prefix.size() - suffix.size()));
     }
     RegCloseKey(h);
-    return sids;
+    return status == ERROR_NO_MORE_ITEMS ? ERROR_SUCCESS : status;
 }
 
 class Service {
@@ -289,11 +351,17 @@ bool LogonBackgroundDisabledByPolicy() {
 }
 
 DWORD ShowSignInBackground() {
-    DWORD first = ERROR_SUCCESS;
-    for (const std::wstring &sid : ProtectedSids()) {
+    std::vector<std::wstring> sids;
+    DWORD first = ProtectedSids(sids);
+    if (first != ERROR_SUCCESS) return first;
+    for (const std::wstring &sid : sids) {
         const std::wstring key = LockScreenKey(sid), tag = kSignInTag + sid;
         DWORD hidden = 0;
-        if (!AsDword(ReadValue(key.c_str(), kHideValue), &hidden) || !hidden) continue;  // absent or 0: shown
+        DWORD read = ERROR_SUCCESS;
+        const Value value = ReadValue(key.c_str(), kHideValue, &read);
+        if (Missing(read)) continue;
+        if (read != ERROR_SUCCESS) return read;
+        if (!AsDword(value, &hidden) || !hidden) continue;
         const Tracked t{key.c_str(), kHideValue, tag.c_str()};
         DWORD e = Remember(t);
         if (e == ERROR_SUCCESS) e = WriteDword(key.c_str(), kHideValue, 0);
@@ -304,8 +372,10 @@ DWORD ShowSignInBackground() {
 }
 
 DWORD RestoreSignInBackground() {
-    DWORD first = ERROR_SUCCESS;
-    for (const std::wstring &sid : RecordedSignInSids()) {
+    std::vector<std::wstring> sids;
+    DWORD first = RecordedSignInSids(sids);
+    if (first != ERROR_SUCCESS) return first;
+    for (const std::wstring &sid : sids) {
         const std::wstring key = LockScreenKey(sid), tag = kSignInTag + sid;
         const DWORD e = Restore(Tracked{key.c_str(), kHideValue, tag.c_str()});
         if (e != ERROR_SUCCESS && first == ERROR_SUCCESS) first = e;
@@ -313,10 +383,15 @@ DWORD RestoreSignInBackground() {
     return first;
 }
 
-bool SignInBackgroundRestorePending() { return !RecordedSignInSids().empty(); }
+bool SignInBackgroundRestorePending() {
+    std::vector<std::wstring> sids;
+    return RecordedSignInSids(sids) != ERROR_SUCCESS || !sids.empty();
+}
 
 DWORD AskServiceToRestore() {
-    if (!SignInBackgroundRestorePending()) return ERROR_SUCCESS;
+    std::vector<std::wstring> sids;
+    const DWORD result = RecordedSignInSids(sids);
+    if (result != ERROR_SUCCESS || sids.empty()) return result;
     Service s(SERVICE_USER_DEFINED_CONTROL | SERVICE_START | SERVICE_QUERY_STATUS);
     if (!s.get()) return s.error();
     SERVICE_STATUS status{};
@@ -371,7 +446,8 @@ DWORD InstallService(const std::wstring &launcherPath) {
 }
 
 DWORD RemoveService() {
-    StopLauncherService();
+    const DWORD stopped = StopLauncherService();
+    if (stopped != ERROR_SUCCESS) return stopped;
     Service s(DELETE);
     if (!s.get()) return s.error() == ERROR_SERVICE_DOES_NOT_EXIST ? ERROR_SUCCESS : s.error();
     if (!DeleteService(s.get())) {

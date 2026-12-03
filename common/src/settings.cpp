@@ -411,15 +411,15 @@ std::wstring SerializeSettings(const Settings &s) {
 
 Settings LoadSettings(bool requireTrusted, std::wstring *why) {
     const std::wstring path = paths::SettingsPath();
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return Settings{};
+    std::vector<uint8_t> bytes;
+    bool read = ReadSettingsSnapshot(&bytes, requireTrusted);
+    if (!read && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return Settings{};
     std::wstring reason;
-    if (requireTrusted && !secure::IsTrusted(path, &reason)) {
+    if (!read && requireTrusted && !secure::IsTrusted(path, &reason)) {
         if (why) *why = L"settings.ini " + reason;
         return Settings{};
     }
     // The settings app holds the file exclusively while it rewrites it.
-    std::vector<uint8_t> bytes;
-    bool read = false;
     for (int attempt = 0; attempt < kReadAttempts && !read; ++attempt) {
         read = secure::ReadFileBytes(path, &bytes, kMaxSettingsBytes);
         if (!read && GetLastError() != ERROR_SHARING_VIOLATION) break;

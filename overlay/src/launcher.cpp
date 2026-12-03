@@ -11,6 +11,7 @@
 #include <wtsapi32.h>
 
 #include <atomic>
+#include <mutex>
 #include <string>
 
 #include "animelogon/instance.h"
@@ -38,7 +39,8 @@ HANDLE g_dismissedEvent = nullptr;
 // Set by the service handler after a resume from sleep or hibernation, handled by Supervise.
 std::atomic<bool> g_resumed{false};
 // Set once the settings app or uninstaller has asked for the sign-in background setting back.
-std::atomic<bool> g_restored{false};
+std::mutex g_signInLock;
+bool g_restored=false;
 constexpr ULONGLONG kSignInCheckMs = 60000;
 // More time passed by the clock than the machine was awake: it slept or hibernated in between.
 constexpr ULONGLONG kAsleepMs = 5000;
@@ -254,9 +256,10 @@ void Supervise() {
 
         // Windows hides the background behind the credential screen for any account whose
         // setting says so; accounts appear and settings change, so this is checked again.
-        if (!g_restored.load() && (!signInCheckedAt || now - signInCheckedAt > kSignInCheckMs)) {
+        if (!signInCheckedAt || now - signInCheckedAt > kSignInCheckMs) {
             signInCheckedAt = now;
-            const DWORD e = animelogon::machine::ShowSignInBackground();
+            std::lock_guard<std::mutex> lock(g_signInLock);
+            const DWORD e = g_restored ? ERROR_SUCCESS : animelogon::machine::ShowSignInBackground();
             if (e != ERROR_SUCCESS) ALOG(L"launcher: the sign-in background setting could not be changed (%lu)", e);
         }
 
@@ -344,6 +347,7 @@ DWORD WINAPI HandlerEx(DWORD control, DWORD eventType, LPVOID, LPVOID) {
     case SERVICE_CONTROL_INTERROGATE:
         return NO_ERROR;
     case animelogon::machine::kServiceControlRestore: {
+        std::lock_guard<std::mutex> lock(g_signInLock);
         g_restored = true;
         const DWORD e = animelogon::machine::RestoreSignInBackground();
         ALOG(L"launcher: sign-in background setting restored (%lu)", e);

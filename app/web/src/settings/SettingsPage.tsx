@@ -226,10 +226,10 @@ export function SettingsPage() {
         </Group>
 
         <Group title={t('settings.tray')}>
-          <Row title={t('settings.tray.show')} description={t('settings.tray.show.detail')} dim={set.desktopAutoExit}>
-            {() => <Switch label={t('settings.tray.show')} checked={set.tray && !set.desktopAutoExit} disabled={set.desktopAutoExit} onChange={v => global('tray', v)} />}
+          <Row title={t('settings.tray.show')} description={t('settings.tray.show.detail')}>
+            {() => <Switch label={t('settings.tray.show')} checked={set.tray} onChange={v => global('tray', v)} />}
           </Row>
-          <details className="settings-expander" open><summary>{t('ui.tray.options')}</summary><fieldset disabled={!set.tray || set.desktopAutoExit} className="settings-dependent">
+          <details className="settings-expander" open><summary>{t('ui.tray.options')}</summary><fieldset disabled={!set.tray} className="settings-dependent">
             <Row sub title={t('settings.tray.count')}>
               {() => <Select label={t('settings.tray.count')} value={String(set.trayRecent)} onChange={v => global('trayRecent', v)} options={trayCounts()} />}
             </Row>
@@ -241,7 +241,7 @@ export function SettingsPage() {
           <Row title={t('maintenance.json')} description={t('maintenance.json.detail')}>{() => <><Button size="sm" onClick={() => send('exportConfig')}>{t('maintenance.export')}</Button><Button size="sm" onClick={() => send('importConfig')}>{t('maintenance.import')}</Button></>}</Row>
           <Row title={t('maintenance.diagnostics')} description={t('maintenance.diagnostics.detail')}>{() => <Button size="sm" onClick={() => send('diagnostics')}>{t('maintenance.diagnostics')}</Button>}</Row>
           <Row title={t('updates.auto')} description={t('updates.auto.detail')}>{() => <Switch label={t('updates.auto')} checked={!!set.autoUpdates} onChange={v => global('autoUpdates',v)} />}</Row>
-          <Row title={t('updates.check')} description={s.update ? t(('updates.' + s.update.state) as Key, {version:s.update.version || ''}) : undefined}>{() => <><Button size="sm" disabled={s.update?.state === 'checking'} onClick={() => void checkUpdates()}>{t('updates.check')}</Button>{s.update?.state === 'available' && <Button size="sm" onClick={() => openLink('releases')}>{t('updates.download')}</Button>}</>}</Row>
+          <Row title={t('updates.check')} description={s.update ? t(('updates.' + s.update.state) as Key, {version:s.update.version || '',percent:s.update.percent || 0}) + (s.update.error ? ' ' + s.update.error : '') : undefined}>{() => <><Button size="sm" disabled={!!s.update && ['checking','downloading','verifying','installing'].includes(s.update.state)} onClick={() => void checkUpdates()}>{t('updates.check')}</Button>{s.update?.state === 'available' && <Button size="sm" onClick={() => void checkUpdates()}>{t('updates.download')}</Button>}</>}</Row>
         </Group>
         <Group title={t('settings.system')}>
           <Row title={t('settings.logs')} description={t('settings.logs.detail')}>{() => <Button size="sm" onClick={() => send('logs')}>{t('settings.logs.open')}</Button>}</Row>

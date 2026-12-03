@@ -31,6 +31,10 @@ public:
     virtual animelogon::Settings ReadSettings() const = 0;
     // Rewrites settings.ini, which users may rewrite but not create.
     virtual bool WriteSettings(const std::wstring &text) const = 0;
+    virtual bool CommitSettings(const std::wstring &, const std::wstring &text, std::wstring *committed) const {
+        *committed = text;
+        return WriteSettings(text);
+    }
 };
 const Stores &DiskStores();
 
@@ -153,6 +157,7 @@ private:
 
     const Stores &stores_;
     animelogon::Settings set_;
+    std::wstring savedSettings_;
     std::vector<animelogon::ThemeEntry> themes_;
     std::vector<animelogon::WallpaperInfo> wallpapers_;
     std::vector<animelogon::ComponentEntry> components_;

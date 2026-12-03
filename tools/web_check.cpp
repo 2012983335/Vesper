@@ -8,13 +8,33 @@
 #include "animelogon/text.h"
 #include "animelogon/paths.h"
 using namespace animelogon;
-int Run(const std::wstring &directory=L"") {
+int Run(const std::wstring &directory=L"",bool compatibility=false) {
     const std::string xml="<scene format=\"1\" name=\"Web renderer check\"><base web=\"web/index.html\"/><asset src=\"web/index.html\"/><asset src=\"web/project.json\"/></scene>";
     const std::string html="<!doctype html><body style='margin:0;overflow:hidden'><canvas id='c' width='800' height='600'></canvas><script>const gl=c.getContext('webgl2');function draw(t){if(gl){gl.clearColor((t%10000)/10000,.3,.8,1);gl.clear(gl.COLOR_BUFFER_BIT)}requestAnimationFrame(draw)}requestAnimationFrame(draw)</script>";
     const std::string project="{\"type\":\"web\",\"file\":\"index.html\"}";
     scene::Files files;
     for(const auto &[name,text]:std::vector<std::pair<std::wstring,std::string>>{{L"scene.xml",xml},{L"web/index.html",html},{L"web/project.json",project}})
         files.push_back({name,{text.begin(),text.end()}});
+    if (compatibility) {
+        const std::string page=R"HTML(<!doctype html><body style="margin:0;background:red"><script>
+        (async()=>{
+          try {
+            if(screen.width!==innerWidth||screen.height!==innerHeight)throw Error('screen');
+            const tests=[['bytes=1-3',206,'bcd'],['bytes=-2',206,'ef'],['bytes=9-',416,'']];
+            for(const [range,code,text] of tests){
+              const response=await fetch('space%20%23%20file.txt?test=1',{headers:{Range:range}});
+              if(response.status!==code||await response.text()!==text)throw Error('range');
+            }
+            document.body.style.background='rgb(0,255,0)';
+          }catch(e){document.body.textContent=e.message;}
+        })();
+        </script>)HTML";
+        files[1].bytes.assign(page.begin(),page.end());
+        const std::string content="abcdef";
+        files.push_back({L"web/space # file.txt",{content.begin(),content.end()}});
+        const auto manifest=xml.substr(0,xml.size()-8)+"<asset src=\"web/space # file.txt\"/></scene>";
+        files[0].bytes.assign(manifest.begin(),manifest.end());
+    }
     Microsoft::WRL::ComPtr<ID3D11Device> device;scene::Host host;std::wstring why;
     scene::Document document;
     if(!directory.empty()&&!scene::LoadFiles(directory,false,&files,&document,&why)){std::fwprintf(stderr,L"files: %s\n",why.c_str());return 1;}
@@ -23,6 +43,21 @@ int Run(const std::wstring &directory=L"") {
     while(!host.Ready()&&GetTickCount64()<until){host.Poll();if(host.Failed(&why)){std::fwprintf(stderr,L"render: %s\n",why.c_str());return 1;}Sleep(10);}
     if(!host.Ready()){std::puts("FAIL: first web frame timed out");return 1;}
     const auto first=host.Bitmap(&why);scene::Files normalized;
+    if (compatibility) {
+        const auto deadline=GetTickCount64()+5000;
+        while(GetTickCount64()<deadline){
+            host.SetRunning(true,{});
+            host.Poll();
+            const auto frame=host.Bitmap(&why);
+            const size_t at=54+(300*800+400)*4;
+            if(frame.size()>at+3&&frame[at]==0&&frame[at+1]==255&&frame[at+2]==0){
+                std::puts("PASS: viewport screen dimensions, encoded local assets and byte-range responses");return 0;
+            }
+            if(host.Failed(&why))break;
+            Sleep(20);
+        }
+        std::puts("FAIL: web compatibility fixture remained red");return 1;
+    }
     if(!host.Normalized(&normalized,&why)||normalized.size()!=files.size()){std::puts("FAIL: normalized bundle");return 1;}
     host.SetRunning(false,{});Sleep(1000);host.Poll();
     const int duration=directory.empty()?1500:10000;
@@ -69,6 +104,7 @@ void WINAPI ServiceMain(DWORD,LPWSTR*) {
     status.dwCurrentState=SERVICE_STOPPED;status.dwWin32ExitCode=result?ERROR_SERVICE_SPECIFIC_ERROR:0;status.dwServiceSpecificExitCode=result;SetServiceStatus(serviceHandle,&status);
 }
 int wmain(int argc,wchar_t **argv) {
+    if(argc==2&&!wcscmp(argv[1],L"--compatibility"))return Run(L"",true);
     if(argc>=2&&(!wcscmp(argv[1],L"--service")||!wcscmp(argv[1],L"--service-console"))){consoleSession=!wcscmp(argv[1],L"--service-console");if(argc>2)checkDirectory=argv[2];SERVICE_TABLE_ENTRYW table[]={{const_cast<LPWSTR>(L"VesperWebCheck"),ServiceMain},{nullptr,nullptr}};return StartServiceCtrlDispatcherW(table)?0:1;}
     if(argc>=2&&!wcscmp(argv[1],L"--console")){FILE *file=nullptr;const auto log=std::filesystem::path(paths::ModuleDir())/L"web-check-console-error.txt";_wfreopen_s(&file,log.c_str(),L"w",stderr);_wfreopen_s(&file,(std::filesystem::path(paths::ModuleDir())/L"web-check-console-output.txt").c_str(),L"w",stdout);return Run(argc>2?argv[2]:L"");}
     return Run(argc>1?argv[1]:L"");

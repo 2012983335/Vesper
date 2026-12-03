@@ -39,6 +39,10 @@ int wmain(int argc, wchar_t **argv) {
         for (const auto &property : app::RainmeterProperties(entries.front())) std::wcout<<property.key<<L"="<<property.value<<L'\n';
         return 0;
     }
+    if (operation == L"apply" && argc == 5) {
+        const auto entries=app::RainmeterEntries(argv[3]);
+        return entries.empty() || !app::ApplyRainmeterProperties(entries.front(),argv[4]) ? 1 : 0;
+    }
     if (operation == L"list" && argc == 4) {
         for (const auto &entry : app::RainmeterEntries(argv[3])) std::wcout << entry.id << L'\n';
         return 0;

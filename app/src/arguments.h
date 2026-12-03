@@ -5,6 +5,7 @@
 //   --sandbox <dir>  a window apart from what is installed, on a copy of the data under <dir> (paths.h)
 //   --show <what>    comes up at what the icon asked for (IsShowTarget)
 //   --tray           the icon instead of the window, in the sandbox if one is given (tray.h)
+//   --startup        with --tray only: the Windows sign-in Run entry
 //   <file>           a theme package to import, as a double click on an .altheme file asks for
 //                    (installer/src/assoc.h); in the window already open, if there is one
 #pragma once
@@ -24,6 +25,7 @@ enum class Role {
 
 struct Arguments {
     bool tray = false;
+    bool startup = false;
     bool sandbox = false;
     std::wstring dir;   // the sandbox's
     std::wstring show;  // what to come up at

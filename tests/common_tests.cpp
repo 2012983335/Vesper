@@ -4,6 +4,9 @@
 
 #include <cstring>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include "maintenance.h"
 
 #include "animelogon/i18n.h"
 #include "animelogon/log.h"
@@ -17,6 +20,29 @@
 #include "animelogon/wallpaper.h"
 
 using namespace animelogon;
+int UpgradeCrashProbe(const std::wstring &root,const std::string &checkpoint);
+
+TEST(DiagnosticsRedactVirtualCredentialsAndRequestUrls) {
+    const auto text=log::Redact(L"failed https://weather.invalid/path?apiKey=VIRTUAL_SECRET\nAPIKey = VIRTUAL_KEY\nAuthorization: Bearer VIRTUAL_TOKEN\nnormal status=401");
+    CHECK(text.find(L"VIRTUAL_SECRET")==text.npos);
+    CHECK(text.find(L"VIRTUAL_KEY")==text.npos);
+    CHECK(text.find(L"VIRTUAL_TOKEN")==text.npos);
+    CHECK(text.find(L"status=401")!=text.npos);
+    wchar_t temp[MAX_PATH]{};
+    GetTempPathW(MAX_PATH,temp);
+    const auto root=std::filesystem::path(temp)/(L"Vesper-export-test-"+RandomHex(8));
+    const auto old=paths::Sandbox();
+    paths::UseSandbox(root.wstring());
+    std::filesystem::create_directories(paths::UserDataDir());
+    const auto logfile=std::filesystem::path(paths::UserDataDir())/L"app.log";
+    {std::ofstream stream(logfile);stream<<"status=401\n{\"apiKey\":\"VIRTUAL_SECRET\"}";}
+    auto exported=app::maintenance::Diagnostics(Settings{});
+    CHECK(exported.find(L"status=401")!=exported.npos && exported.find(L"VIRTUAL_SECRET")==exported.npos);
+    {std::ofstream stream(logfile);stream<<"Authorization: "<<std::string(140000,'x')<<"VIRTUAL_TRAILING_SECRET";}
+    CHECK(app::maintenance::Diagnostics(Settings{}).find(L"VIRTUAL_TRAILING_SECRET")==std::wstring::npos);
+    paths::UseSandbox(old);
+    std::filesystem::remove_all(root);
+}
 
 TEST(ParseIntRejectsGarbage) {
     long long v = 0;
@@ -286,6 +312,17 @@ TEST(StringsFallBackToSimplifiedChineseAndFillTheirPlaces) {
 }
 
 int main(int argc, char **argv) {
+    if(argc==4 && !std::strcmp(argv[1],"--upgrade-crash-probe"))
+        return UpgradeCrashProbe(FromUtf8(argv[2]),argv[3]);
+    if (argc==4 && !std::strcmp(argv[1],"--settings-writer")) {
+        paths::UseSandbox(FromUtf8(argv[2]));
+        Settings initial, desired;
+        if (!std::strcmp(argv[3],"media")) desired.media=false;
+        else if (!std::strcmp(argv[3],"tray")) desired.tray=false;
+        else return 2;
+        std::wstring committed;
+        return CommitSettingsSnapshot(SerializeSettings(initial),SerializeSettings(desired),&committed)?0:1;
+    }
     if((argc==4||argc==5) && !std::strcmp(argv[1],"--rainmeter-probe")){
         const auto scratch=FromUtf8(argv[3]);paths::CreateDirectories(scratch);
         const auto began=GetTickCount64();

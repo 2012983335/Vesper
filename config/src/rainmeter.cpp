@@ -362,6 +362,7 @@ static bool Convert(const std::wstring &ini,const std::wstring &name,const std::
 bool ConvertText(const std::wstring &ini,const std::wstring &name,Component *out,std::wstring *why){return Convert(ini,name,L"",L"",out,why);}
 Scan Read(const std::wstring &input,const std::wstring &scratch,const std::function<bool()> &keepGoing,bool preserveRuntime){
     const auto source=Full(input);
+    const auto staging=Full(scratch);
     Scan result;std::vector<std::filesystem::path> files;const auto extension=Lower(std::filesystem::path(source).extension().wstring());
     std::error_code sourceError;
     if (!std::filesystem::is_regular_file(source,sourceError)) {result.error=L"Skin source file is missing or unreadable.";return result;}
@@ -369,15 +370,22 @@ Scan Read(const std::wstring &input,const std::wstring &scratch,const std::funct
     if(extension==L".ini"){files.push_back(source);boundary=std::filesystem::path(source).parent_path().wstring();
         auto candidate=std::filesystem::path(boundary);for(int n=0;n<8&&!candidate.empty();++n){if(std::filesystem::is_directory(candidate/L"@Resources")){boundary=candidate.wstring();break;}auto parent=candidate.parent_path();if(parent==candidate)break;candidate=parent;}}
     else if(extension==L".rmskin"||extension==L".zip"){
-        const auto script=scratch+L"\\unpack.ps1",dest=scratch+L"\\skins";paths::CreateDirectories(dest);
+        const auto script=staging+L"\\unpack.ps1",dest=staging+L"\\skins";paths::CreateDirectories(dest);
         const std::string code=R"PS(param([string]$Archive,[string]$Destination,[switch]$PreserveRuntime)
 $ErrorActionPreference='Stop'
+[AppContext]::SetSwitch('Switch.System.IO.UseLegacyPathHandling',$false)
+[AppContext]::SetSwitch('Switch.System.IO.BlockLongPaths',$false)
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $budget=@{count=0;bytes=0;entries=0}
+function Native-Path([string]$Path){
+ if($Path.StartsWith('\\?\')){return $Path}
+ if($Path.StartsWith('\\')){return '\\?\UNC\'+$Path.Substring(2)}
+ return '\\?\'+$Path
+}
 function Expand-SkinArchive([string]$File,[string]$Folder,[int]$Depth){
- if($Depth -gt 3 -or (Get-Item -LiteralPath $File).Length -gt 134217728){throw 'Archive limit exceeded'}
+ if($Depth -gt 3 -or ([IO.FileInfo](Native-Path $File)).Length -gt 134217728){throw 'Archive limit exceeded'}
  $root=[IO.Path]::GetFullPath($Folder).TrimEnd('\')+'\'
- $zip=[IO.Compression.ZipFile]::OpenRead($File)
+ $zip=[IO.Compression.ZipFile]::OpenRead((Native-Path $File))
  try{foreach($entry in $zip.Entries){
   if((++$budget.entries) -gt 4096){throw 'Too many archive entries'}
   $ext=[IO.Path]::GetExtension($entry.FullName).ToLowerInvariant()
@@ -390,10 +398,10 @@ function Expand-SkinArchive([string]$File,[string]$Folder,[int]$Depth){
   if($name.Contains(':')){throw 'Invalid archive path'}
   $target=[IO.Path]::GetFullPath([IO.Path]::Combine($root,$name))
   if(!$target.StartsWith($root,[StringComparison]::OrdinalIgnoreCase)){throw 'Invalid archive path'}
-  [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))|Out-Null
+  [IO.Directory]::CreateDirectory((Native-Path ([IO.Path]::GetDirectoryName($target))))|Out-Null
   $input=$entry.Open();$output=$null
   try{
-   $output=[IO.File]::Open($target,[IO.FileMode]::CreateNew)
+   $output=[IO.File]::Open((Native-Path $target),[IO.FileMode]::CreateNew)
    $buffer=New-Object byte[] 8192;$written=0
    while(($n=$input.Read($buffer,0,$buffer.Length)) -gt 0){
     $written+=$n;$budget.bytes+=$n
@@ -404,17 +412,23 @@ function Expand-SkinArchive([string]$File,[string]$Folder,[int]$Depth){
   if($nested){Expand-SkinArchive $target ($target+'.contents') ($Depth+1)}
  }}finally{$zip.Dispose()}
 }
-Expand-SkinArchive $Archive $Destination 0
+try { Expand-SkinArchive $Archive $Destination 0 }
+catch { [IO.File]::WriteAllText($Destination+'.error.txt',$_.Exception.Message);exit 1 }
 )PS";
         HANDLE file=CreateFileW(script.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(file==INVALID_HANDLE_VALUE){result.error=L"Cannot stage archive reader";return result;}DWORD wrote=0;WriteFile(file,code.data(),(DWORD)code.size(),&wrote,nullptr);CloseHandle(file);
         wchar_t windows[32768]{};GetWindowsDirectoryW(windows,(UINT)std::size(windows));const auto exe=std::wstring(windows)+L"\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
         std::wstring command=L"\""+exe+L"\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+script+L"\" \""+source+L"\" \""+dest+L"\"";if(preserveRuntime)command+=L" -PreserveRuntime";STARTUPINFOW start{sizeof(start)};PROCESS_INFORMATION child{};
-        if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,scratch.c_str(),&start,&child)){result.error=L"Archive reader could not start";return result;}
+        if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,staging.c_str(),&start,&child)){result.error=L"Archive reader could not start";return result;}
         CloseHandle(child.hThread);const auto began=GetTickCount64();DWORD wait=WAIT_TIMEOUT;
         while(GetTickCount64()-began<30000){wait=WaitForSingleObject(child.hProcess,50);if(wait==WAIT_OBJECT_0||(keepGoing&&!keepGoing()))break;}
         DWORD exit=1;if(wait==WAIT_OBJECT_0)GetExitCodeProcess(child.hProcess,&exit);else {TerminateProcess(child.hProcess,1);WaitForSingleObject(child.hProcess,2000);}CloseHandle(child.hProcess);
-        if(wait!=WAIT_OBJECT_0||exit){result.error=L"Cannot read this package; use an INI, RMSKIN or ZIP containing skin text files.";return result;}boundary=dest;
-        std::error_code ec;for(const auto &entry:std::filesystem::recursive_directory_iterator(dest,ec))if(entry.is_regular_file()&&Lower(entry.path().extension().wstring())==L".ini"&&Lower(entry.path().filename().wstring())!=L"rmskin.ini"){files.push_back(entry.path());if(files.size()>=128)break;}
+        if(wait!=WAIT_OBJECT_0||exit){
+            result.error=L"Cannot read this package; use an INI, RMSKIN or ZIP containing skin text files.";
+            std::wstring detail;if(Decode(dest+L".error.txt",&detail)&&!detail.empty())result.error+=L" "+detail.substr(0,512);
+            return result;
+        }
+        boundary=dest.rfind(L"\\\\?\\",0)==0?dest:dest.rfind(L"\\\\",0)==0?L"\\\\?\\UNC\\"+dest.substr(2):L"\\\\?\\"+dest;
+        std::error_code ec;for(const auto &entry:std::filesystem::recursive_directory_iterator(boundary,ec))if(entry.is_regular_file()&&Lower(entry.path().extension().wstring())==L".ini"&&Lower(entry.path().filename().wstring())!=L"rmskin.ini")files.push_back(entry.path());
     }else {result.error=L"Supported files: INI, RMSKIN and ZIP";return result;}
     std::sort(files.begin(),files.end());
     for(const auto &file:files){if(keepGoing&&!keepGoing())return result;
@@ -426,12 +440,16 @@ Expand-SkinArchive $Archive $Destination 0
                     return Lower(section.name) == L"rainmeter";
                 });
                 if (isSkin && Lower(file.filename().wstring()) != L"rainmeter.ini") {
+                    auto package=std::filesystem::path(boundary);
+                    for(auto parent=file.parent_path();parent!=package&&parent!=parent.parent_path();parent=parent.parent_path())
+                        if(Lower(parent.filename().wstring())==L"skins"){package=parent.parent_path();break;}
                     result.originals.push_back({file.parent_path().filename().wstring() + L" / " + file.stem().wstring(),
-                        std::filesystem::relative(file,boundary).wstring(), file.wstring(), boundary,KindOf(sections)});
+                        std::filesystem::relative(file,package).wstring(), file.wstring(), package.wstring(),KindOf(sections)});
                     result.originals.back().auxiliary=IsAuxiliaryConfig(result.originals.back().source);
                     for (const auto &section : sections) if (section.name==L"metadata") {
                         const auto title=Get(section.values,L"name");
                         if (!title.empty()) result.originals.back().name=title;
+                        result.originals.back().information=Get(section.values,L"information").substr(0,2048);
                     }
                 }
             }
@@ -445,14 +463,17 @@ Expand-SkinArchive $Archive $Destination 0
         }else result.rejected.push_back(std::filesystem::relative(file,boundary).wstring()+L"|"+(read?why:L"include"));
     }
     if (preserveRuntime && !result.originals.empty()) {
+        std::set<std::wstring> packages;
+        for(const auto &skin:result.originals)packages.insert(skin.root);
+        for(const auto &package:packages){
         std::wstring manifest;
-        if (Decode((std::filesystem::path(boundary)/L"RMSKIN.ini").wstring(),&manifest)) {
+        if (Decode((std::filesystem::path(package)/L"RMSKIN.ini").wstring(),&manifest)) {
             for (const auto &metadata : Parse(manifest)) {
                 if (metadata.name!=L"rmskin" || Lower(Get(metadata.values,L"loadtype"))!=L"layout") continue;
                 const auto name=std::filesystem::path(Get(metadata.values,L"load"));
                 if (name.empty() || name.is_absolute() || name.has_parent_path()) continue;
                 std::wstring layout;
-                if (!Decode((std::filesystem::path(boundary)/L"Layouts"/name/L"Rainmeter.ini").wstring(),&layout)) continue;
+                if (!Decode((std::filesystem::path(package)/L"Layouts"/name/L"Rainmeter.ini").wstring(),&layout)) continue;
                 for (const auto &section : Parse(layout)) {
                     const auto active=Get(section.values,L"active");
                     wchar_t *end=nullptr;
@@ -460,6 +481,7 @@ Expand-SkinArchive $Archive $Destination 0
                     if (active.empty() || !end || *end || variant<=0) continue;
                     std::vector<OriginalSkin*> variants;
                     for (auto &skin : result.originals) {
+                        if(skin.root!=package)continue;
                         auto config=std::filesystem::path(skin.source).parent_path();
                         if (Lower(config.wstring())==L"skins\\"+section.name) variants.push_back(&skin);
                     }
@@ -476,6 +498,7 @@ Expand-SkinArchive $Archive $Destination 0
                     if (!skin.layoutActive) result.layoutWarnings.push_back(section.name);
                 }
             }
+        }
         }
     }
     if(preserveRuntime && result.originals.empty() && result.components.empty())

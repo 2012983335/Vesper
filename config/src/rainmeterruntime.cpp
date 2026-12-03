@@ -6,6 +6,25 @@
 
 namespace rainmeter {
 namespace {
+struct WorkerBudget {
+    HANDLE job = CreateJobObjectW(nullptr,nullptr);
+    WorkerBudget() {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_JOB_MEMORY |
+            JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+        limits.BasicLimitInformation.ActiveProcessLimit=64;
+        limits.JobMemoryLimit=SIZE_T(2)*1024*1024*1024;
+        JOBOBJECT_CPU_RATE_CONTROL_INFORMATION cpu{};
+        cpu.ControlFlags=JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+        cpu.CpuRate=2500;
+        if (job && (!SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof(limits)) ||
+                    !SetInformationJobObject(job,JobObjectCpuRateControlInformation,&cpu,sizeof(cpu)))) {
+            CloseHandle(job);job=nullptr;
+        }
+    }
+    ~WorkerBudget() {if(job)CloseHandle(job);}
+};
+HANDLE SharedWorkerBudget() {static WorkerBudget budget;return budget.job;}
 struct WindowSearch {
     DWORD pid;
     HWND control = nullptr;
@@ -31,6 +50,46 @@ WindowSearch Find(DWORD pid) {
 Runtime::~Runtime() { Stop(); }
 bool Runtime::Running() const {
     return process_ && WaitForSingleObject(process_, 0) == WAIT_TIMEOUT;
+}
+DWORD Runtime::ExitCode() const {
+    DWORD code=ERROR_INVALID_HANDLE;
+    if(process_)GetExitCodeProcess(process_,&code);
+    return code;
+}
+bool Runtime::Responsive() const {
+    DWORD_PTR result = 0;
+    return Running() && control_ && SendMessageTimeoutW(control_, WM_NULL, 0, 0,
+        SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, &result) != 0;
+}
+bool Runtime::HasScriptErrorDialog() const {
+    if (!job_) return false;
+    struct Search { HANDLE job; bool found; } search{job_, false};
+    EnumWindows([](HWND window, LPARAM parameter) -> BOOL {
+        wchar_t title[64]{}, className[32]{};
+        if (!IsWindowVisible(window) || !GetClassNameW(window,className,32) || wcscmp(className,L"#32770") ||
+            !GetWindowTextW(window,title,64) || wcscmp(title,L"Windows Script Host")) return TRUE;
+        auto &search=*reinterpret_cast<Search *>(parameter);
+        DWORD pid=0;
+        GetWindowThreadProcessId(window,&pid);
+        HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+        BOOL belongs=FALSE;
+        if (process) {
+            IsProcessInJob(process,search.job,&belongs);
+            CloseHandle(process);
+        }
+        search.found=belongs!=FALSE;
+        return !search.found;
+    },reinterpret_cast<LPARAM>(&search));
+    if (search.found) {
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION counts{};
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        if (QueryInformationJobObject(job_,JobObjectBasicAccountingInformation,&counts,sizeof(counts),nullptr) &&
+            QueryInformationJobObject(job_,JobObjectExtendedLimitInformation,&limits,sizeof(limits),nullptr))
+            ALOG(L"rainmeter: script dialog in private job; active processes=%lu limit=%lu peak memory=%zu limit=%zu",
+                 counts.ActiveProcesses,limits.BasicLimitInformation.ActiveProcessLimit,
+                 limits.PeakJobMemoryUsed,limits.JobMemoryLimit);
+    }
+    return search.found;
 }
 bool Runtime::Start(const std::wstring &executableInput, const std::wstring &settingsInput, std::wstring *error, const std::function<bool()> &keepGoing) {
     Stop();
@@ -58,9 +117,22 @@ bool Runtime::Start(const std::wstring &executableInput, const std::wstring &set
     }
     job_ = CreateJobObjectW(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE |
+        JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_JOB_MEMORY;
+    // A refreshing skin may start several short-lived WSH and PowerShell helpers.
+    limits.BasicLimitInformation.ActiveProcessLimit = 32;
+    limits.JobMemoryLimit = SIZE_T(1024) * 1024 * 1024;
     if (!job_ || !SetInformationJobObject(job_, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) {
         if (error) *error = L"Cannot create the Rainmeter process job.";
+        Stop(); return false;
+    }
+    JOBOBJECT_CPU_RATE_CONTROL_INFORMATION cpu{};
+    cpu.ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+    // Windows applies a nested job's rate relative to its rate-controlled parent.
+    // 40% of the shared 25% budget gives one engine up to 10% of machine CPU.
+    cpu.CpuRate = 4000;
+    if (!SetInformationJobObject(job_, JobObjectCpuRateControlInformation, &cpu, sizeof(cpu))) {
+        if (error) *error = L"Cannot apply the Rainmeter CPU budget.";
         Stop(); return false;
     }
     std::wstring command = L"\"" + executable + L"\" \"" + settings + L"\"";
@@ -77,7 +149,9 @@ bool Runtime::Start(const std::wstring &executableInput, const std::wstring &set
     process_ = child.hProcess;
     pid_ = child.dwProcessId;
     ALOG(L"rainmeter: private engine pid=%lu executable=%s settings=%s",pid_,executable.c_str(),settings.c_str());
-    if (!AssignProcessToJobObject(job_, process_) || ResumeThread(child.hThread) == DWORD(-1)) {
+    const HANDLE sharedBudget=SharedWorkerBudget();
+    if (!sharedBudget || !AssignProcessToJobObject(sharedBudget,process_) ||
+        !AssignProcessToJobObject(job_, process_) || ResumeThread(child.hThread) == DWORD(-1)) {
         TerminateProcess(process_, 1);
         CloseHandle(child.hThread);
         if (error) *error = L"Cannot supervise the Rainmeter process.";

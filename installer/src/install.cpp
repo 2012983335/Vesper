@@ -25,6 +25,7 @@
 
 #include "animelogon/i18n.h"
 #include "animelogon/log.h"
+#include "animelogon/instance.h"
 #include "animelogon/machine.h"
 #include "animelogon/others.h"
 
@@ -66,6 +67,9 @@ std::wstring FullPath(const wchar_t *path) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    animelogon::instance::Guard setup;
+    if (setup.Acquire(L"Global\\Vesper.Setup",true)!=animelogon::instance::Result::Acquired)
+        return ERROR_INSTALL_ALREADY_RUNNING;
     // This runs elevated from wherever it was downloaded to: every DLL loaded from now on by name
     // comes from System32, never from that folder. The ones it imports already do
     // (/DEPENDENTLOADFLAG, installer/CMakeLists.txt).
@@ -96,6 +100,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const engine::Report report = engine::Install(target, options);
         Print(report.message);
         code = report.ok ? 0 : 1;
+        if(HasArg(argc,argv,L"--update")) {
+            if(report.ok) {
+                const HRESULT opened=engine::OpenAppOnDesktop(target);
+                if(FAILED(opened))ALOG(L"update: could not reopen the settings app (0x%08lx)",static_cast<unsigned long>(opened));
+            } else MessageBoxW(nullptr,report.message.c_str(),i18n::Tr("setup.window").c_str(),MB_OK|MB_ICONERROR);
+        }
     } else {
         wizard::InstallWizard w;
         w.targetDir = target;

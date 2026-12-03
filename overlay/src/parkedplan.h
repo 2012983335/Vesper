@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -33,13 +34,19 @@ inline Stamp StampOf(const std::wstring &path) {
     return s;
 }
 
+using SettingsStamps = std::array<Stamp, 3>;
+
+inline SettingsStamps SettingsStampOf(const std::wstring &path) {
+    return {StampOf(path), StampOf(path + L".snapshot0"), StampOf(path + L".snapshot1")};
+}
+
 class Watch {
 public:
     static constexpr ULONGLONG kRetryMs = 60000;
 
     // Whether to plan again now: the first time, when settings.ini (`settings`) or the displays
     // (`layout`) changed since the last plan, or a minute after it while it had a scene.
-    bool Due(const Stamp &settings, const std::vector<RECT> &layout, ULONGLONG now) {
+    bool Due(const SettingsStamps &settings, const std::vector<RECT> &layout, ULONGLONG now) {
         bool same = planned_ && settings == settings_ && layout.size() == layout_.size();
         for (size_t i = 0; same && i < layout.size(); ++i) same = EqualRect(&layout[i], &layout_[i]) != FALSE;
         if (same && !(scene_ && now - at_ >= kRetryMs)) return false;
@@ -57,7 +64,7 @@ public:
 private:
     bool planned_ = false;
     bool scene_ = false;
-    Stamp settings_;
+    SettingsStamps settings_{};
     std::vector<RECT> layout_;
     ULONGLONG at_ = 0;
 };

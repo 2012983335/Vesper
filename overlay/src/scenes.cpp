@@ -1,6 +1,8 @@
 #include "scenes.h"
 #include <algorithm>
 #include <set>
+#include <wtsapi32.h>
+#include "scenehealth.h"
 #include "animelogon/log.h"
 #include "animelogon/paths.h"
 #include "animelogon/secure.h"
@@ -15,6 +17,15 @@ std::wstring Key(const plan::Wallpaper &w) {
     return key;
 }
 std::wstring Health() { return paths::DataDir() + L"\\scene-health.ini"; }
+bool UserSessionReady() {
+    DWORD session=0,size=0;
+    if(!ProcessIdToSessionId(GetCurrentProcessId(),&session))return false;
+    LPWSTR user=nullptr;
+    const bool ready=WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE,session,WTSUserName,&user,&size) &&
+        user && size>sizeof(wchar_t) && user[0];
+    if(user)WTSFreeMemory(user);
+    return ready;
+}
 }
 void Scenes::Save() {
     std::string text;
@@ -65,6 +76,16 @@ void Scenes::Prepare(Presenter &presenter, const plan::Plan &plan, bool forLock)
         if (added) { e.id = wallpapers[id]->id; e.values = wallpapers[id]->values; e.failures = saved_[e.id]; e.blocked = savedBlocked_.count(e.id) != 0; }
         e.web=wallpapers[id]->web;
         if(e.web&&(!forLock||!screen::InputDesktopIsSecure())){e.host.reset();continue;}
+        if(forLock&&!live_&&e.web) {
+            e.failures=scenehealth::FailuresForLock(e.failures,true);
+            e.blocked=false;e.failed=false;
+            saved_[e.id]=e.failures;savedBlocked_.erase(e.id);
+            if(!UserSessionReady()) {
+                e.host.reset();
+                ALOG(L"scene: %s waits for a signed-in user; keeping its static image without counting a renderer failure",e.id.c_str());
+                continue;
+            }
+        }
         if (e.host && e.width == size.first && e.height == size.second && !e.blocked) continue;
         e.host.reset(); e.width = size.first; e.height = size.second; e.fit = wallpapers[id]->fit;
         e.staticOnly = wallpapers[id]->sceneFps == 0;

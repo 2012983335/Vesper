@@ -150,6 +150,8 @@ void LiveData::Tick(DWORD consoleSession) {
         sameUser = sid == userSid_;
     }
     if (agent_ && (!want || agentSession_ != consoleSession || agentLogon_ != logon || !sameUser)) {
+        // Revoke the old session before waiting for its process to shut down.
+        Forget(L"session identity or lock state changed");
         EndAgent();
         backoff_ = 0;
         nextTry_ = 0;

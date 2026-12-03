@@ -85,8 +85,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, wchar_t *, int show) {
     // The language of the window or the icon and of everything they say: the person's choice, the
     // machine's, or Windows'. After the sandbox is known, which keeps a choice of its own.
     i18n::Use(i18n::Preferred());
-    if (a.tray) return app::RunTray();
     const auto startup = LoadSettings(false);
+    // Only the Windows sign-in Run entry applies automatic desktop exit. A later manual
+    // launch starts the normal window and tray without changing the saved preference.
+    if (a.startup && startup.desktopAutoExit) return 0;
+    if (a.tray) return app::RunTray();
     if (a.open.empty() && a.show.empty() && startup.silentStartup && !startup.desktopAutoExit) return app::RunTray();
     if (!a.open.empty()) a.open = FullPath(a.open);
 

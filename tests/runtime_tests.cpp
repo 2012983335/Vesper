@@ -2,6 +2,16 @@
 // rule (and sleep), what the launcher makes of an overlay's exit code, "Switch user", a pen or a
 // touch waking the screen, and when a parked overlay plans the displays again.
 #include "check.h"
+#include "scenehealth.h"
+
+TEST(CapturedWallpaperRetriesAfterTheUserSessionBecomesAvailable) {
+    // Older health files may contain three failures from WTSQueryUserToken(ERROR_NO_TOKEN).
+    CHECK(scenehealth::FailuresForLock(3,true)==0);
+    for(int prior=0;prior<=3;++prior) {
+        CHECK(scenehealth::FailuresForLock(prior,true)==0);
+        CHECK(scenehealth::FailuresForLock(prior,false)==prior);
+    }
+}
 
 #include <windows.h>
 
@@ -131,20 +141,20 @@ TEST(PenAndTouchPressesWake) {
 // while a scene wallpaper is planned.
 TEST(ParkedOverlayPlansOnlyOnAChange) {
     parkedplan::Watch watch;
-    parkedplan::Stamp file{true, 1000, 300};
+    parkedplan::SettingsStamps file{parkedplan::Stamp{true, 1000, 300}};
     const std::vector<RECT> one{{0, 0, 1920, 1080}}, two{{0, 0, 1920, 1080}, {1920, 0, 3200, 720}};
     CHECK(watch.Due(file, one, 0));  // the first time
     watch.Planned(false);
     CHECK(!watch.Due(file, one, 2000));
     CHECK(!watch.Due(file, one, 10 * 60 * 1000));  // no scene: never on a timer
-    parkedplan::Stamp rewritten = file;
-    rewritten.written = 2000;
+    auto rewritten = file;
+    rewritten[1] = {true, 2000, 386};  // durable snapshot changed while the INI mirror stayed unchanged
     CHECK(watch.Due(rewritten, one, 10 * 60 * 1000 + 2000));
     CHECK(!watch.Due(rewritten, one, 10 * 60 * 1000 + 4000));
     CHECK(watch.Due(rewritten, two, 10 * 60 * 1000 + 6000));  // a display came
     watch.Planned(true);                                      // and there is a scene
     CHECK(!watch.Due(rewritten, two, 10 * 60 * 1000 + 8000));
     CHECK(watch.Due(rewritten, two, 10 * 60 * 1000 + 6000 + parkedplan::Watch::kRetryMs));
-    parkedplan::Stamp gone;
+    parkedplan::SettingsStamps gone{};
     CHECK(watch.Due(gone, two, 12 * 60 * 1000 + 6000 + parkedplan::Watch::kRetryMs));  // settings.ini deleted
 }

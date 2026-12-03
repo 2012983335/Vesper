@@ -446,7 +446,7 @@ bool ShowApp(const std::wstring &what) {
 void StartTray() {
     // An icon started from an elevated window would run elevated too; the Run entry starts it
     // as the person at the next sign-in.
-    if (FindTrayWindow() || machine::IsElevated() || LoadSettings(false).desktopAutoExit) return;
+    if (FindTrayWindow() || machine::IsElevated()) return;
     Start(L" --tray");
 }
 
@@ -463,8 +463,8 @@ int RunTray() {
         if (only.Acquire(name) != instance::Result::AlreadyRunning) {
             if (paths::CreateDirectories(paths::UserDataDir())) log::Open(paths::UserDataDir() + L"\\tray.log");
             const Settings settings = LoadSettings(false);
-            if (!settings.tray || settings.desktopAutoExit) {
-                ALOG(L"tray: disabled by settings.ini (tray or desktop_auto_exit)");
+            if (!settings.tray) {
+                ALOG(L"tray: disabled by settings.ini (tray)");
             } else {
                 Tray tray;
                 if (tray.Create()) {

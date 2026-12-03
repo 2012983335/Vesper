@@ -7,14 +7,20 @@ function Layer({entry}:{entry:{id:string;name:string;x:number;y:number;size:numb
   const [url,setUrl]=useState('');
   const [dimensions,setDimensions]=useState({width:0,height:0});
   const [error,setError]=useState('');
+  const [diagnostic,setDiagnostic]=useState('');
   const current=useRef('');
   useEffect(()=>()=>{if(url)URL.revokeObjectURL(url);},[url]);
   useEffect(()=>{
-    let alive=true,timer=0;
+    let alive=true,timer=0,statusAt=0;
     const controller=new AbortController();
     const load=async()=>{
       try {
         if (document.visibilityState==='hidden') return;
+        if (Date.now()-statusAt>=1000) {
+          statusAt=Date.now();
+          const status=await fetch(`${ORIGIN}rainmeter-frame/${entry.id}.json`,{cache:'no-store',signal:controller.signal}).then(r=>r.json());
+          if (alive && status.state!=='loading') setDiagnostic(status.diagnostic||'');
+        }
         const response=await fetch(`${ORIGIN}rainmeter-frame/${entry.id}.png`,{cache:'no-store',signal:controller.signal});
         if (!response.ok) throw new Error(t('rainmeter.frame.failed'));
         if (response.headers.get('content-type')?.startsWith('application/json')) {
@@ -43,6 +49,7 @@ function Layer({entry}:{entry:{id:string;name:string;x:number;y:number;size:numb
   const position={position:'absolute' as const,left:`${x}%`,top:`${y}%`,transform:'translate(-50%,-50%)'};
   return <>
     {url&&!error&&<img src={url} alt={entry.name} draggable={false} style={{...position,height:`${size}%`,width:'auto',maxWidth:'none'}}/>}
+    {url&&!error&&diagnostic&&<span role="status" style={{...position,color:'white',background:'#222d',padding:'4px 8px',fontSize:12}}>{diagnostic}</span>}
     {(!url||error)&&<span role="status" style={{...position,color:'white',background:'#222d',padding:'8px 12px',borderRadius:6,fontSize:14}}>{error||t('rainmeter.frame.loading')}</span>}
   </>;
 }

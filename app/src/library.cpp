@@ -28,22 +28,12 @@ public:
     std::vector<ComponentEntry> Components() const override { return ListComponents(); }
     Settings ReadSettings() const override { return LoadSettings(false); }
 
-    // Rewritten in place, held exclusively so that the overlay never reads half of it.
     bool WriteSettings(const std::wstring &text) const override {
-        const std::string utf8 = ToUtf8(text);
-        HANDLE h = INVALID_HANDLE_VALUE;
-        for (int attempt = 0; attempt < 5; ++attempt) {
-            h = CreateFileW(paths::SettingsPath().c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                            FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (h != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION) break;
-            Sleep(50);
-        }
-        if (h == INVALID_HANDLE_VALUE) return false;
-        DWORD wrote = 0;
-        const bool ok = WriteFile(h, utf8.data(), (DWORD)utf8.size(), &wrote, nullptr) && wrote == utf8.size() &&
-                        SetEndOfFile(h);
-        CloseHandle(h);
-        return ok;
+        std::wstring committed;
+        return CommitSettingsSnapshot(SerializeSettings(ReadSettings()), text, &committed);
+    }
+    bool CommitSettings(const std::wstring &baseline, const std::wstring &text, std::wstring *committed) const override {
+        return CommitSettingsSnapshot(baseline, text, committed);
     }
 };
 
@@ -221,6 +211,7 @@ Library::Library(const Stores &stores) : stores_(stores) { Reload(); }
 
 void Library::Reload() {
     set_ = stores_.ReadSettings();
+    savedSettings_ = SerializeSettings(set_);
     themes_ = stores_.Themes();
     wallpapers_ = stores_.Wallpapers();
     components_ = stores_.Components();
@@ -276,7 +267,13 @@ bool Library::LoadSkin(const std::wstring &component, skin::Skin *out) const {
     return true;
 }
 
-bool Library::Save() { return stores_.WriteSettings(SerializeSettings(set_)); }
+bool Library::Save() {
+    std::wstring committed;
+    if (!stores_.CommitSettings(savedSettings_, SerializeSettings(set_), &committed)) return false;
+    set_ = ParseSettings(committed);
+    savedSettings_ = committed;
+    return true;
+}
 bool Library::LoadScene(const std::wstring &id, scene::Document *out) const {
     WallpaperInfo info; std::vector<uint8_t> bytes;
     return stores_.Store().LoadWallpaper(Edited(id).wallpaper,&info,nullptr) && info.kind == WallpaperKind::Scene &&

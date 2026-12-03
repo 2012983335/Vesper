@@ -42,7 +42,7 @@ export interface State {
   screen: number;                   // spanning with components on every screen: which copy was clicked
   hover: { inst: string; pk: string | null } | null;  // what the pointer is over, on the stage or in the list
   busy: { label: string; percent: number } | null;
-  update?: { state: 'checking' | 'available' | 'current' | 'error'; version?: string };
+  update?: import('./types').UpdateStatus;
   noVideo: boolean;                 // a video would not play here: stills from now on
   tick: number;                     // the minute, so pictures with a clock are fetched again
   dialogs: Dialog[];

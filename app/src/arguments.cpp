@@ -6,7 +6,7 @@ namespace app {
 
 namespace {
 
-bool IsAppArgument(const std::wstring &a) { return a == L"--sandbox" || a == L"--show" || a == L"--tray"; }
+bool IsAppArgument(const std::wstring &a) { return a == L"--sandbox" || a == L"--show" || a == L"--tray" || a == L"--startup"; }
 
 }  // namespace
 
@@ -19,6 +19,8 @@ Role ReadArguments(const std::vector<std::wstring> &args, Arguments *out) {
         const std::wstring &a = args[i];
         if (a == L"--tray" && !out->tray) {
             out->tray = true;
+        } else if (a == L"--startup" && !out->startup) {
+            out->startup = true;
         } else if (a == L"--sandbox" && !out->sandbox && i + 1 < args.size()) {
             out->sandbox = true;
             out->dir = args[++i];
@@ -34,6 +36,7 @@ Role ReadArguments(const std::vector<std::wstring> &args, Arguments *out) {
     }
     // The icon opens no file, and an imported theme is shown in the library, not at a setting.
     if (!out->open.empty() && (out->tray || !out->show.empty())) return Role::Unrecognized;
+    if (out->startup && (!out->tray || !out->show.empty())) return Role::Unrecognized;
     return Role::App;
 }
 

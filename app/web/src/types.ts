@@ -238,8 +238,9 @@ export interface ScreenRect {
 }
 
 export interface RainmeterSkin { index: number; name: string; author: string; source: string; partial: boolean; omitted?: string; }
-export interface RainmeterOriginal {index:number;name:string;source:string;kind:'spectrum'|'network'|'memory'|'system'|'media'|'battery'|'clock'|'image'|'widget';token:string;auxiliary?:boolean;layoutActive?:boolean}
+export interface RainmeterOriginal {index:number;name:string;source:string;information?:string;kind:'spectrum'|'network'|'memory'|'system'|'media'|'battery'|'clock'|'image'|'widget';token:string;auxiliary?:boolean;layoutActive?:boolean}
 export type FromNative =
+  | ({ type: 'update' } & UpdateStatus)
   | ({ type: 'environment' } & Environment)
   | { type: 'state'; rainmeterTheme?:string; rainmeterEntries?: {id:string;name:string;x:number;y:number;size:number;visible:boolean}[]; clock: string; library: Library; open: OpenTheme | null }
   | { type: 'preview'; rev: number; seq: number; width: number; height: number; layer: boolean; bounds: Bound[]; screens: ScreenRect[] }
@@ -255,6 +256,13 @@ export type FromNative =
   | { type: 'show'; what: 'switch' | 'lock' | 'library' }
   | ({ type: 'workshop' } & Workshop)
   | ({ type: 'frame' } & WindowFrame);
+
+export interface UpdateStatus {
+  state: 'checking' | 'available' | 'current' | 'error' | 'downloading' | 'verifying' | 'installing' | 'cancelled';
+  version?: string;
+  percent?: number;
+  error?: string;
+}
 
 // A video wallpaper in Wallpaper Engine. Its files are under `base`, a host name the native side
 // maps to the folder it is in, in the directory `dir`.

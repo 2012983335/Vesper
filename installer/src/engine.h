@@ -1,6 +1,7 @@
 // What install.exe and uninstall.exe actually do. Every step is reversible; uninstall runs
 // the reverse order so the sign-in background never points at a file that is already gone.
 #pragma once
+#include <windows.h>
 
 #include <functional>
 #include <string>
@@ -60,7 +61,7 @@ struct InstallOptions {
 // (payload::InstallMachine), and installs that processor's programs otherwise. Stops the service of
 // an install being updated, and starts it again if the update fails before its own is installed.
 // Takes %ProgramData%\Vesper and its wallpapers\, components\ and themes\ (then opens
-// install.log in it), deletes the videos\ and skins\ stores from before themes, closes Vesper's
+// install.log in it), preserves existing theme and legacy media stores, closes Vesper's
 // own windows on this desktop (the settings app, the icon in the notification area), writes the
 // program files to `targetDir`, which must lie inside Program Files -- a file still in use elsewhere
 // is moved aside and deleted at the next restart -- and deletes config.exe there (the settings app
@@ -72,6 +73,8 @@ struct InstallOptions {
 // the icon at sign-in and the icon itself for whoever is signed in here (needs COM), and says
 // when the settings app will not find the WebView2 runtime.
 Report Install(const std::wstring &targetDir, const InstallOptions &options = {});
+// Reopens the updated settings app through the signed-in user's Explorer.
+HRESULT OpenAppOnDesktop(const std::wstring &targetDir);
 
 // Closes Vesper's windows on this desktop, removes the shortcuts, the Run entry, the
 // uninstall entry and what registered .altheme files (assoc.h), stops and removes the service,

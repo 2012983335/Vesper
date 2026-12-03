@@ -10,6 +10,15 @@ TEST(RainmeterHelperWindowsCannotBeSavedAsWidgets) {
     CHECK(rainmeter::IsAuxiliaryConfig(L"Skins/VisBubble/SettingsWindow/SelectPopup/SelectPopup.ini"));
     CHECK(rainmeter::IsAuxiliaryConfig(L"Skins\\Refract\\Theme\\Choose.ini"));
     CHECK(rainmeter::IsAuxiliaryConfig(L"Settings.INI"));
+    CHECK(rainmeter::IsAuxiliaryConfig(L"Skins/Zappo/Language/Language.ini"));
+    CHECK(rainmeter::IsAuxiliaryConfig(L"Skins/HUD/Mirror/Replicas/Clock/Slot01/Replica.ini"));
+    CHECK(rainmeter::IsAuxiliaryConfig(L"Skins/HUD/Jukebox/RuntimeDriver/RuntimeDriver.ini"));
+    CHECK(rainmeter::IsAuxiliaryConfig(L"Skins/HUD/Editor/Editor.ini"));
+    CHECK(rainmeter::IsAuxiliaryConfig(L"Skins/HUD/Mirror/Controller/Controller.ini"));
+    CHECK(rainmeter::IsAuxiliaryConfig(L"Skins/HUD/Utilities/Bootstrap/ZPosBootstrap.ini"));
+    CHECK(!rainmeter::IsAuxiliaryConfig(L"Skins/HUD/Clock/Clock.ini"));
+    CHECK(!rainmeter::IsAuxiliaryConfig(L"Skins/Controller/Controller.ini"));
+    CHECK(!rainmeter::IsAuxiliaryConfig(L"Skins/System/Driver temperature/Monitor.ini"));
     CHECK(!rainmeter::IsAuxiliaryConfig(L"Skins/Refract/Battery usage/summary.ini"));
     std::wstring id,error;
     CHECK(!app::SaveRainmeterEntry(L"",L"C:\\package\\Skins\\VisBubble\\SettingsWindow\\SelectPopup\\SelectPopup.ini",
@@ -34,6 +43,12 @@ TEST(OriginalSkinBindingsSurviveCopyRenameAndRemovingTheSourceTheme) {
     const auto first=app::RainmeterEntries(L"default");
     CHECK(first.size()==1);
     if (!first.empty()) {
+        CHECK(first[0].trusted && first[0].visible);
+        const auto manifest=fs::path(first[0].root).parent_path().parent_path()/L"component.ini";
+        CHECK(WritePrivateProfileStringW(L"Component",L"Trusted",nullptr,manifest.c_str()));
+        const auto legacy=app::RainmeterEntries(L"default");
+        CHECK(legacy.size()==1 && !legacy[0].trusted && !legacy[0].visible);
+        CHECK(app::PlaceRainmeterEntry(first[0]));
         CHECK(app::CopyRainmeterEntries(L"default",L"aaaaaaaaaaaaaaaa"));
         const auto copies=app::RainmeterEntries(L"aaaaaaaaaaaaaaaa");
         CHECK(copies.size()==1);

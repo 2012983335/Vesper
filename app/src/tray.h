@@ -1,5 +1,5 @@
 // vesper.exe --tray: Vesper's icon in the notification area. Windows starts it at sign-in
-// from the Run entry the installer writes, and the settings app starts it when it is not running.
+// from the Run entry with --startup, and the settings app starts it when it is not running.
 // Clicking it opens the settings app; its menu puts one of the recently used themes on the logon
 // screen at once, and offers what needs an administrator by opening the settings app at that
 // setting, where the person confirms it. It ends at once when settings.ini's `tray` is off, and

@@ -36,6 +36,8 @@ function Property({id,property}:{id:string;property:RainmeterProperty}) {
   const write=(next:string)=>{setValue(next);send('setRainmeterProperty',{id,key:property.key,value:next});};
   const label=t(('rainmeter.property.'+property.key.replace(/^(AccentColor|HighlightTextColor|GraphColor|NormalTextColor)[0-7]$/,'$1')) as Parameters<typeof t>[0]);
   if(property.type==='gradient') return <Gradient value={value} label={label} write={write}/>;
+  if(property.type==='secret') return <label>{label}<input type="password" autoComplete="off" value={value}
+    onChange={event=>setValue(event.target.value)} onBlur={()=>{if(value!==property.value)write(value);}}/></label>;
   if(property.type==='select') return <label>{label}<select value={value} onChange={event=>write(event.target.value)}>
     {property.choices.split('|').map(option=><option key={option} value={option}>{property.key==='Theme'?t(('rainmeter.palette.'+option) as Parameters<typeof t>[0]):option}</option>)}
   </select></label>;
@@ -54,5 +56,7 @@ function Property({id,property}:{id:string;property:RainmeterProperty}) {
     onChange={event=>setValue(event.target.value)} onBlur={()=>{if(value!==property.value)write(value);}}/></label>;
 }
 export function RainmeterProperties({id,properties}:{id:string;properties:RainmeterProperty[]}) {
-  return properties.length?<div className="props"><p className="inote">{t("rainmeter.property.scope")}</p>{properties.map(property=><Property key={property.key+property.value} id={id} property={property}/>)}</div>:null;
+  return properties.length?<div className="props"><p className="inote">{t("rainmeter.property.scope")}</p>
+    {properties.some(property=>property.key==='APIKey')&&<p className="inote">{t('rainmeter.property.weather_auth')}</p>}
+    {properties.map(property=><Property key={property.key+property.value} id={id} property={property}/>)}</div>:null;
 }

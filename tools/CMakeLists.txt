@@ -46,6 +46,7 @@ animelogon_add_executable(setup_preview WIN32 LOCALES
         ${PROJECT_SOURCE_DIR}/installer/src/ui.cpp
         ${PROJECT_SOURCE_DIR}/installer/src/wizards.cpp
         ${PROJECT_SOURCE_DIR}/installer/src/engine.cpp
+        ${PROJECT_SOURCE_DIR}/installer/src/transaction.cpp
         ${PROJECT_SOURCE_DIR}/installer/src/payload.cpp
         ${PROJECT_SOURCE_DIR}/installer/src/restart.cpp
         ${PROJECT_SOURCE_DIR}/installer/src/assoc.cpp
@@ -58,9 +59,9 @@ target_include_directories(setup_preview PRIVATE ${ANIMELOGON_PAYLOAD_INCLUDE})
 add_executable(web_check web_check.cpp)
 target_link_libraries(web_check PRIVATE animelogon_scene_host)
 add_dependencies(web_check web)
-target_sources(import_cli PRIVATE ${PROJECT_SOURCE_DIR}/app/src/json.cpp)
+target_sources(import_cli PRIVATE ${PROJECT_SOURCE_DIR}/app/src/json.cpp ${PROJECT_SOURCE_DIR}/app/src/workshop.cpp ${PROJECT_SOURCE_DIR}/app/src/steam_library.cpp)
 target_include_directories(import_cli PRIVATE ${PROJECT_SOURCE_DIR}/app/src)
-target_sources(scene_preview PRIVATE ${PROJECT_SOURCE_DIR}/app/src/json.cpp)
+target_sources(scene_preview PRIVATE ${PROJECT_SOURCE_DIR}/app/src/json.cpp ${PROJECT_SOURCE_DIR}/app/src/workshop.cpp ${PROJECT_SOURCE_DIR}/app/src/steam_library.cpp)
 target_include_directories(scene_preview PRIVATE ${PROJECT_SOURCE_DIR}/app/src)
 
 add_executable(rainmeter_probe rainmeter_probe.cpp ${PROJECT_SOURCE_DIR}/config/src/rainmeterruntime.cpp)
@@ -84,6 +85,11 @@ add_executable(rainmeter_matrix_check rainmeter_matrix_check.cpp ${PROJECT_SOURC
     ${PROJECT_SOURCE_DIR}/config/src/rainmetersession.cpp ${PROJECT_SOURCE_DIR}/config/src/rainmeterruntime.cpp)
 target_include_directories(rainmeter_matrix_check PRIVATE ${PROJECT_SOURCE_DIR}/app/src ${PROJECT_SOURCE_DIR}/config/src)
 target_link_libraries(rainmeter_matrix_check PRIVATE animelogon_common)
+add_executable(rainmeter_refresh_check rainmeter_refresh_check.cpp ${PROJECT_SOURCE_DIR}/config/src/rainmeter.cpp
+    ${PROJECT_SOURCE_DIR}/config/src/rainmetersession.cpp ${PROJECT_SOURCE_DIR}/config/src/rainmeterruntime.cpp)
+target_include_directories(rainmeter_refresh_check PRIVATE ${PROJECT_SOURCE_DIR}/config/src)
+target_link_libraries(rainmeter_refresh_check PRIVATE animelogon_common)
+add_dependencies(rainmeter_refresh_check vesper_rainmeter_capture vesper_rainmeter_capture_x86)
 add_executable(rainmeter_recovery_check rainmeter_recovery_check.cpp
     ${PROJECT_SOURCE_DIR}/app/src/rainmeterlibrary.cpp ${PROJECT_SOURCE_DIR}/app/src/rainmeterlive.cpp
     ${PROJECT_SOURCE_DIR}/config/src/rainmetersession.cpp ${PROJECT_SOURCE_DIR}/config/src/rainmeterruntime.cpp)
@@ -98,3 +104,6 @@ add_custom_command(OUTPUT "${x86_fixture}/Plugins/32bit/VesperX86Fixture.dll"
     DEPENDS "${PROJECT_SOURCE_DIR}/tools/rainmeter_x86_fixture.cpp" "${PROJECT_SOURCE_DIR}/tools/build-rainmeter-capture-x86.ps1"
     VERBATIM)
 add_custom_target(rainmeter_x86_fixture DEPENDS "${x86_fixture}/Plugins/32bit/VesperX86Fixture.dll")
+add_executable(update_check update_check.cpp ${PROJECT_SOURCE_DIR}/app/src/updates.cpp ${PROJECT_SOURCE_DIR}/app/src/json.cpp)
+target_include_directories(update_check PRIVATE ${PROJECT_SOURCE_DIR}/app/src)
+target_link_libraries(update_check PRIVATE animelogon_common winhttp version)

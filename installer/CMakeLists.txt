@@ -1,6 +1,6 @@
 # "install" is a reserved CMake target name, hence OUTPUT_NAME. Media Foundation is loaded
 # at run time (engine.cpp), so that Windows N gets a message instead of a loader error.
-set(installer_ui src/ui.cpp src/wizards.cpp src/engine.cpp src/payload.cpp src/restart.cpp src/assoc.cpp)
+set(installer_ui src/ui.cpp src/wizards.cpp src/engine.cpp src/payload.cpp src/restart.cpp src/assoc.cpp src/transaction.cpp)
 set(installer_libs mfuuid ole32 oleaut32 shell32 comctl32 d2d1 dwrite dwmapi)
 
 # --- What install.exe installs ------------------------------------------------------------------
@@ -67,7 +67,7 @@ endif()
 if(EXISTS "${PROJECT_SOURCE_DIR}/vendor/rainmeter/runtime/x64/Rainmeter.exe" AND payload_machine STREQUAL "0x8664")
     set(rainmeter_root "${PROJECT_SOURCE_DIR}/vendor/rainmeter/runtime/x64")
     file(GLOB_RECURSE rainmeter_payload CONFIGURE_DEPENDS RELATIVE "${rainmeter_root}" "${rainmeter_root}/*")
-    list(APPEND rainmeter_payload "Plugins/VesperCapture.dll")
+    list(APPEND rainmeter_payload "Plugins/VesperCapture.dll" "Source/Core/source.zip")
     file(GLOB rainmeter_usage_sources RELATIVE "${PROJECT_SOURCE_DIR}/vendor/rainmeter/usagemonitor"
         "${PROJECT_SOURCE_DIR}/vendor/rainmeter/usagemonitor/*")
     foreach(file IN LISTS rainmeter_usage_sources)
@@ -76,8 +76,8 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/vendor/rainmeter/runtime/x64/Rainmeter.exe" AND
     foreach(file IN LISTS rainmeter_payload)
         if(file STREQUAL "Plugins/VesperCapture.dll")
             set(source "$<TARGET_FILE:vesper_rainmeter_capture>")
-        elseif(file STREQUAL "Plugins/UsageMonitor.dll")
-            set(source "${PROJECT_BINARY_DIR}/bin/runtime/rainmeter/Plugins/UsageMonitor.dll")
+        elseif(file STREQUAL "Plugins/UsageMonitor.dll" OR file STREQUAL "Rainmeter.dll" OR file STREQUAL "Source/Core/source.zip")
+            set(source "${PROJECT_BINARY_DIR}/bin/runtime/rainmeter/${file}")
         elseif(file MATCHES "^Source/UsageMonitor/(.*)$")
             set(source "${PROJECT_SOURCE_DIR}/vendor/rainmeter/usagemonitor/${CMAKE_MATCH_1}")
         else()
@@ -103,7 +103,7 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/vendor/rainmeter/runtime/x86/Rainmeter.exe" AND
         list(APPEND rainmeter_x86_payload "Source/UsageMonitor/${file}")
     endforeach()
     foreach(file IN LISTS rainmeter_x86_payload)
-        if(file STREQUAL "Plugins/VesperCapture.dll" OR file STREQUAL "Plugins/UsageMonitor.dll")
+        if(file STREQUAL "Plugins/VesperCapture.dll" OR file STREQUAL "Plugins/UsageMonitor.dll" OR file STREQUAL "Rainmeter.dll")
             set(source "${PROJECT_BINARY_DIR}/bin/runtime/rainmeter-x86/${file}")
         elseif(file MATCHES "^Source/UsageMonitor/(.*)$")
             set(source "${PROJECT_SOURCE_DIR}/vendor/rainmeter/usagemonitor/${CMAKE_MATCH_1}")

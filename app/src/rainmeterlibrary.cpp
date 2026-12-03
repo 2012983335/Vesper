@@ -39,7 +39,8 @@ bool WriteEntry(const RainmeterEntry &entry) {
         L"\r\nPackage="+entry.package+L"\r\nFile="+relative.wstring()+L"\r\nX="+std::to_wstring(entry.x)+L"\r\nY="+std::to_wstring(entry.y)+
         L"\r\nLayoutX="+std::to_wstring(entry.layoutX)+L"\r\nLayoutY="+std::to_wstring(entry.layoutY)+
         L"\r\nCanvasWidth="+std::to_wstring(entry.canvasWidth)+L"\r\nCanvasHeight="+std::to_wstring(entry.canvasHeight)+
-        L"\r\nSize="+std::to_wstring(entry.size)+L"\r\nVisible="+(entry.visible?L"1":L"0")+L"\r\n";
+        L"\r\nSize="+std::to_wstring(entry.size)+L"\r\nVisible="+(entry.visible?L"1":L"0")+
+        L"\r\nTrusted="+(entry.trusted?L"1":L"0")+L"\r\n";
     const auto directory=fs::path(Store())/entry.id;
     const auto temporary=directory/L"component.pending";
     std::ofstream output(temporary,std::ios::binary);
@@ -50,18 +51,21 @@ bool WriteEntry(const RainmeterEntry &entry) {
     output.close();
     return MoveFileExW(temporary.c_str(),(directory/L"component.ini").c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
 }
-std::wstring Suite(const RainmeterEntry &entry) {
+fs::path SuiteDirectory(const RainmeterEntry &entry) {
     const auto relative=fs::path(entry.file).lexically_relative(entry.root);
-    auto part=relative.begin();
-    if (part==relative.end() || *part!=L"Skins") return {};
-    if (++part==relative.end()) return {};
-    const auto name=part->wstring();
-    return name==L"Refract" || name==L"VisBubble" ? name : L"";
+    fs::path directory=entry.root;bool skins=false;
+    for(const auto &part:relative) {
+        directory/=part;
+        if(skins)return part==L"Refract"||part==L"VisBubble"||part==L"Zappo"?directory:fs::path{};
+        skins=_wcsicmp(part.c_str(),L"Skins")==0;
+    }
+    return {};
 }
+std::wstring Suite(const RainmeterEntry &entry) {return SuiteDirectory(entry).filename().wstring();}
 fs::path VariablesFile(const RainmeterEntry &entry) {
     const auto suite=Suite(entry);
     if (suite.empty()) return {};
-    return fs::path(entry.root)/L"Skins"/suite/(suite==L"Refract"?L"@Resources/settings.inc":L"Settings.inc");
+    return SuiteDirectory(entry)/(suite==L"Refract"?L"@Resources/settings.inc":suite==L"Zappo"?L"@Resources/Variables.inc":L"Settings.inc");
 }
 fs::path PreferencesFile(const RainmeterEntry &entry) {
     const auto suite=Suite(entry);
@@ -165,7 +169,8 @@ std::vector<RainmeterEntry> RainmeterEntries(const std::wstring &theme) {
             entry.x=number(L"X",50,0,100);entry.y=number(L"Y",50,0,100);entry.size=number(L"Size",20,1,100);
             entry.layoutX=number(L"LayoutX",0,0,32768);entry.layoutY=number(L"LayoutY",0,0,32768);
             entry.canvasWidth=number(L"CanvasWidth",0,0,32768);entry.canvasHeight=number(L"CanvasHeight",0,0,32768);
-            entry.visible=Field(manifest,L"Visible")!=L"0";
+            entry.trusted=Field(manifest,L"Trusted")==L"1";
+            entry.visible=entry.trusted && Field(manifest,L"Visible")!=L"0";
             for (const auto &property : RainmeterProperties(entry)) entry.variables[property.key]=property.value;
             result.push_back(std::move(entry));
         }
@@ -192,12 +197,12 @@ bool SaveRainmeterEntry(const std::wstring &engine, const std::wstring &file, co
         if (!rainmeter::PrepareSkin(engine,file,root,(directory/L"session").wstring(),&prepared,error,keepGoing)) {
             animelogon::secure::RemoveTree(directory.wstring()); return false;
         }
-        const auto relative = fs::relative(fs::canonical(file),fs::canonical(root)).wstring();
+        const auto &relative = prepared.source;
         // The saved package remains original. Each running preview gets its own bridge settings.
         fs::copy_file(file,directory/L"session"/L"package"/relative,fs::copy_options::overwrite_existing);
         std::wstring label = name.substr(0,128);
         for (auto &letter : label) if (letter < 32) letter = L' ';
-        const auto text = L"[Component]\r\nVersion=1\r\nTheme=" + theme + L"\r\nName=" + label + L"\r\nFile=" + relative + L"\r\n";
+        const auto text = L"[Component]\r\nVersion=1\r\nTrusted=1\r\nTheme=" + theme + L"\r\nName=" + label + L"\r\nFile=" + relative + L"\r\n";
         if (keepGoing && !keepGoing()) throw std::runtime_error("Operation cancelled");
         const auto temporary = directory/L"component.pending";
         std::ofstream output(temporary,std::ios::binary);
@@ -230,6 +235,10 @@ std::vector<RainmeterProperty> RainmeterProperties(const RainmeterEntry &entry) 
         const auto theme=properties.front().value;
         if (theme.size()==1 && theme[0]>=L'0' && theme[0]<=L'7')
             for (const auto *color : {L"AccentColor",L"HighlightTextColor",L"GraphColor",L"NormalTextColor"}) add(color+theme,L"color");
+    } else if(Suite(entry)==L"Zappo") {
+        add(L"Latitude",L"number",L"",-90,90,0.000001);
+        add(L"Longitude",L"number",L"",-180,180,0.000001);
+        add(L"APIKey",L"secret");
     } else {
         add(L"FFTSize",L"select",L"256|512|1024|2048|3072|4096");
         const bool stereo=fs::path(entry.file).filename()==L"WaveStereo.ini";
@@ -256,6 +265,8 @@ bool SetRainmeterProperty(const RainmeterEntry &entry,const std::wstring &key,co
     } else if (found->type==L"number") {
         wchar_t *end=nullptr;const auto number=wcstod(value.c_str(),&end);
         if (!end || *end || !std::isfinite(number) || number<found->min || number>found->max) return false;
+    } else if (found->type==L"secret") {
+        if(value.size()!=32 || value.find_first_not_of(L"0123456789abcdefABCDEF")!=value.npos)return false;
     } else if (found->type==L"gradient") {
         if (!ValidGradient(value)) return false;
     } else if (!ValidColor(value)) return false;
@@ -277,7 +288,7 @@ bool SetRainmeterProperty(const RainmeterEntry &entry,const std::wstring &key,co
 }
 bool ApplyRainmeterProperties(const RainmeterEntry &entry,const std::wstring &workingDirectory) {
     if (entry.variables.empty()) return true;
-    const auto relative=VariablesFile(entry).lexically_relative(entry.root);
+    const auto relative=VariablesFile(entry).lexically_relative(SuiteDirectory(entry).parent_path().parent_path());
     if (relative.empty() || relative.is_absolute() || *relative.begin()==L"..") return false;
     const auto file=fs::path(workingDirectory)/L"package"/relative;
     for (const auto &[key,value] : entry.variables)

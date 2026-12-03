@@ -14,6 +14,7 @@ struct OriginalSkin {
     bool auxiliary=false;
     bool layoutActive=false;
     double layoutX=0, layoutY=0;
+    std::wstring information;
 };
 struct Scan {
     std::vector<OriginalSkin> originals;

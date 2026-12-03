@@ -105,7 +105,7 @@ bool WriteEngineFile(const std::wstring &path,const std::vector<uint8_t> &bytes)
     bool ok=true;for(size_t at=0;ok&&at<bytes.size();) {DWORD want=(DWORD)std::min<size_t>(bytes.size()-at,1u<<24),done=0;ok=WriteFile(file,bytes.data()+at,want,&done,nullptr)&&done==want;at+=done;}
     CloseHandle(file);return ok;
 }
-std::wstring Bridge(const scene::Files &files, bool configuring = false) {
+std::wstring Bridge(const scene::Files &files, bool configuring = false, UINT width = 0, UINT height = 0) {
     json::Writer properties;properties.BeginObject();
     const auto *projectFile=scene::Find(files,L"web/project.json");
     if(!projectFile)projectFile=scene::Find(files,L"engine/project.json");
@@ -130,7 +130,12 @@ std::wstring Bridge(const scene::Files &files, bool configuring = false) {
     const auto *state=scene::Find(files,L"web/vesper-settings.json");
     if(!state)state=scene::Find(files,L"engine/vesper-settings.json");
     if(state && state->bytes.size()<=1024*1024) saved=json::Writer(), saved.String(FromUtf8(std::string_view((const char*)state->bytes.data(),state->bytes.size())));
-    const std::wstring bootstrap=L"const state=JSON.parse("+saved.text()+L");for(const [k,v] of Object.entries(state.storage||{})){try{localStorage.setItem(k,v);}catch{}};";
+    std::wstring bootstrap=L"let state={};try{state=JSON.parse("+saved.text()+L")||{};}catch{};for(const [k,v] of Object.entries(state.storage||{})){try{localStorage.setItem(k,v);}catch{}};";
+    if (!configuring && width && height) {
+        bootstrap+=L"for(const [key,value] of Object.entries({width:"+std::to_wstring(width)+L",availWidth:"+
+            std::to_wstring(width)+L",height:"+std::to_wstring(height)+L",availHeight:"+std::to_wstring(height)+
+            L"})){try{Object.defineProperty(screen,key,{configurable:true,get:()=>value});}catch{}};";
+    }
     std::wstring script=LR"JS((()=>{'use strict';)JS"+bootstrap+L"const properties="+properties.text()+LR"JS(;
 for(const [k,v] of Object.entries(state.properties||{})){if(properties[k])properties[k].value=v;}
 window.__vesperProperties=properties;
@@ -196,7 +201,7 @@ struct Browser {
     std::atomic<bool> first{true};
     bool visible=true,gpu=true,pending=false,engine=false,configuring=false;
     std::wstring configDir;
-    ULONGLONG lastCapture=0;
+    ULONGLONG lastCapture=0,captureAfter=0;
     ULONGLONG lastStats=0;
     static LRESULT CALLBACK Proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(msg==WM_NCCREATE)SetWindowLongPtrW(hwnd,GWLP_USERDATA,(LONG_PTR)((CREATESTRUCTW *)lp)->lpCreateParams);
@@ -222,11 +227,52 @@ struct Browser {
             }
         }
         ComPtr<IStream> body;
-        if(file&&!file->bytes.empty())body.Attach(SHCreateMemStream(file->bytes.data(),(UINT)file->bytes.size()));
+        size_t offset=0,length=file?file->bytes.size():0;
+        int code=file?200:403;
+        std::wstring rangeHeader;
+        if (file) {
+            ComPtr<ICoreWebView2HttpRequestHeaders> headers;
+            request->get_Headers(&headers);
+            LPWSTR rawRange=nullptr;
+            if (headers && SUCCEEDED(headers->GetHeader(L"Range",&rawRange)) && rawRange) {
+                const std::wstring range=rawRange;
+                CoTaskMemFree(rawRange);
+                const auto dash=range.find(L'-',6);
+                const auto number=[](const std::wstring &text,long long *value) {
+                    return !text.empty() && text.find_first_not_of(L"0123456789")==text.npos && ParseInt(text,value);
+                };
+                long long firstByte=0,lastByte=0;
+                bool valid=range.rfind(L"bytes=",0)==0 && dash!=range.npos && length>0;
+                if (valid && dash==6) {
+                    valid=number(range.substr(7),&lastByte) && lastByte>0;
+                    if (valid) offset=length-std::min<uint64_t>(length,lastByte);
+                } else if (valid) {
+                    valid=number(range.substr(6,dash-6),&firstByte) && uint64_t(firstByte)<length;
+                    if (valid) {
+                        offset=static_cast<size_t>(firstByte);
+                        if (dash+1<range.size()) {
+                            valid=number(range.substr(dash+1),&lastByte) && lastByte>=firstByte;
+                            if (valid) length=std::min<uint64_t>(length,uint64_t(lastByte)+1);
+                        }
+                    }
+                }
+                if (valid) {
+                    length-=offset;code=206;
+                    rangeHeader=L"Content-Range: bytes "+std::to_wstring(offset)+L"-"+std::to_wstring(offset+length-1)+L"/"+std::to_wstring(file->bytes.size())+L"\r\n";
+                } else {
+                    length=0;code=416;
+                    rangeHeader=L"Content-Range: bytes */"+std::to_wstring(file->bytes.size())+L"\r\n";
+                }
+            }
+        }
+        LPWSTR method=nullptr;request->get_Method(&method);
+        const bool head=method && !wcscmp(method,L"HEAD");CoTaskMemFree(method);
+        if(file&&length&&!head)body.Attach(SHCreateMemStream(file->bytes.data()+offset,(UINT)length));
         else CreateStreamOnHGlobal(nullptr,TRUE,&body);
-        const auto headers=L"Content-Type: "+(file?Mime(file->name):L"text/plain")+L"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n";
+        const auto headers=L"Content-Type: "+(file?Mime(file->name):L"text/plain")+L"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"+
+            (file?L"Accept-Ranges: bytes\r\nContent-Length: "+std::to_wstring(length)+L"\r\n":L"")+rangeHeader;
         ComPtr<ICoreWebView2WebResourceResponse> response;
-        HRESULT hr=environment->CreateWebResourceResponse(body.Get(),file?200:403,file?L"OK":L"Blocked resource",headers.c_str(),&response);
+        HRESULT hr=environment->CreateWebResourceResponse(body.Get(),code,code==206?L"Partial Content":code==416?L"Range Not Satisfiable":file?L"OK":L"Blocked resource",headers.c_str(),&response);
         return SUCCEEDED(hr)?args->put_Response(response.Get()):hr;
     }
     void Captured(IStream *stream,HRESULT hr,ULONGLONG at) {
@@ -282,6 +328,12 @@ struct Browser {
             if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))&&SUCCEEDED(taskbar->HrInit()))taskbar->DeleteTab(window);
             return true;
         }catch(const winrt::hresult_error &e){
+            // The foreign HWND may exist before DWM has a capturable surface.
+            if(first && !wcscmp(stage,L"window item") && IsWindow(window) &&
+               e.code()==E_INVALIDARG && GetTickCount64()-started<20000) {
+                captureAfter=GetTickCount64()+100;
+                return false;
+            }
             wchar_t station[128]{},desktop[128]{};DWORD size=0;
             GetUserObjectInformationW(GetProcessWindowStation(),UOI_NAME,station,sizeof(station),&size);
             GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()),UOI_NAME,desktop,sizeof(desktop),&size);
@@ -311,7 +363,7 @@ struct Browser {
         const auto now=GetTickCount64();
         if(engine) {
             if(first&&now-started>30000){Fail(L"Wallpaper Engine scene did not produce a frame within 30 seconds");return;}
-            if(!framePool&&window&&IsWindow(window))StartCapture();
+            if(!framePool&&window&&IsWindow(window)&&now>=captureAfter)StartCapture();
             return;
         }
         if(first&&now-started>25000){Fail(L"web wallpaper did not produce a frame within 25 seconds");return;}
@@ -341,7 +393,7 @@ struct Browser {
                 Callback<ICoreWebView2CapturePreviewCompletedHandler>([this,stream,now](HRESULT hr)->HRESULT{Captured(stream.Get(),hr,now);return S_OK;}).Get());
             if(FAILED(hr)){pending=false;Fail(L"web frame capture could not start",hr);}return;
         }
-        if(!framePool&&!StartCapture())return;
+        if(!framePool&&now>=captureAfter&&!StartCapture())return;
     }
     bool Open() {
         if(command->width>7680||command->height>4320){Fail(L"web wallpaper canvas exceeds 7680 x 4320");return false;}
@@ -380,6 +432,15 @@ struct Browser {
                     view->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>([this](ICoreWebView2*,ICoreWebView2WebResourceRequestedEventArgs *args)->HRESULT{return Resource(args);}).Get(),&event);
                     view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>([](ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs *args)->HRESULT{LPWSTR uri=nullptr;args->get_Uri(&uri);if(!uri||wcsncmp(uri,kOrigin,std::size(kOrigin)-1))args->put_Cancel(TRUE);CoTaskMemFree(uri);return S_OK;}).Get(),&event);
                     view->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>([](ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs *args)->HRESULT{return args->put_Handled(TRUE);}).Get(),&event);
+                    view->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>([this](ICoreWebView2*,ICoreWebView2ProcessFailedEventArgs *args)->HRESULT{
+                        COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+                        if(SUCCEEDED(args->get_ProcessFailedKind(&kind)) &&
+                           (kind==COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ||
+                            kind==COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED ||
+                            kind==COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE))
+                            Fail(Format(L"web wallpaper browser failed (kind %d)",int(kind)));
+                        return S_OK;
+                    }).Get(),&event);
                     view->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>([](ICoreWebView2*,ICoreWebView2PermissionRequestedEventArgs *args)->HRESULT{return args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);}).Get(),&event);
                     ComPtr<ICoreWebView2_4> v4;if(SUCCEEDED(view.As(&v4)))v4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>([](ICoreWebView2*,ICoreWebView2DownloadStartingEventArgs *args)->HRESULT{return args->put_Cancel(TRUE);}).Get(),&event);
                     view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>([this](ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs *args)->HRESULT{BOOL ok=FALSE;args->get_IsSuccess(&ok);if(ok)navigated=GetTickCount64();else Fail(L"web wallpaper navigation failed");return S_OK;}).Get(),&event);
@@ -393,7 +454,7 @@ struct Browser {
                         DWORD written=0;bool ok=file!=INVALID_HANDLE_VALUE&&WriteFile(file,bytes.data(),(DWORD)bytes.size(),&written,nullptr)&&written==bytes.size();
                         if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);if(ok)PostQuitMessage(0);return S_OK;
                     }).Get(),&event);
-                    const auto bridge=Bridge(files,configuring);view->AddScriptToExecuteOnDocumentCreated(bridge.c_str(),nullptr);
+                    const auto bridge=Bridge(files,configuring,command->width,command->height);view->AddScriptToExecuteOnDocumentCreated(bridge.c_str(),nullptr);
                     return view->Navigate(Url(document.base.file).c_str());
                 }).Get());
             }).Get());
@@ -423,7 +484,7 @@ struct Browser {
             }
         }
         const auto project=profile+L"\\engine\\project.json";
-        engineLocation=L"Vesper Scene "+RandomHex(8);
+        engineLocation=L"Vesper Scene "+std::to_wstring(GetCurrentProcessId());
         if(!ControlWallpaper(engineExe,L"openWallpaper",engineLocation,project,(int)command->width,(int)command->height,command->backgroundPreview)){
             Fail(L"Wallpaper Engine could not open the scene window");return false;
         }
@@ -431,6 +492,7 @@ struct Browser {
             window=FindWindowW(nullptr,engineLocation.c_str());if(window)break;Sleep(50);
         }
         if(!window){Fail(L"Wallpaper Engine scene window did not appear");return false;}
+        captureAfter=GetTickCount64()+750;
         if(command->backgroundPreview) {
             const int x=GetSystemMetrics(SM_CXSCREEN)-1;
             const int y=GetSystemMetrics(SM_CYSCREEN)-1;

@@ -11,6 +11,7 @@ struct RainmeterEntry {
     bool visible=true;
     std::map<std::wstring,std::wstring> variables;
     std::wstring package; // shared immutable source; bindings may be copied without duplicating the suite
+    bool trusted=false;
 };
 std::vector<RainmeterEntry> RainmeterEntries(const std::wstring &theme);
 bool SaveRainmeterEntry(const std::wstring &engine, const std::wstring &file, const std::wstring &root,

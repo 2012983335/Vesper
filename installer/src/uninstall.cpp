@@ -11,6 +11,7 @@
 #include <string>
 
 #include "animelogon/i18n.h"
+#include "animelogon/instance.h"
 #include "animelogon/log.h"
 #include "animelogon/paths.h"
 
@@ -28,6 +29,9 @@ bool HasArg(int argc, wchar_t **argv, const wchar_t *name) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    animelogon::instance::Guard setup;
+    if (setup.Acquire(L"Global\\Vesper.Setup",true)!=animelogon::instance::Result::Acquired)
+        return ERROR_INSTALL_ALREADY_RUNNING;
     // Elevated, as install.exe is: DLLs loaded by name come from System32 only (install.cpp).
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     namespace i18n = animelogon::i18n;

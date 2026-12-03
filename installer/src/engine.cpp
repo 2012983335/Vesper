@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "transaction.h"
 
 #include <windows.h>
 #include <mfapi.h>
@@ -134,7 +135,7 @@ DWORD WriteRunEntry(const std::wstring &targetDir) {
     DWORD e = RegCreateKeyExW(HKEY_LOCAL_MACHINE, kRunKey, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &key,
                               nullptr);
     if (e != ERROR_SUCCESS) return e;
-    e = WriteRegString(key, kRunValue, L"\"" + AppPath(targetDir) + L"\" --tray");
+    e = WriteRegString(key, kRunValue, L"\"" + AppPath(targetDir) + L"\" --tray --startup");
     RegCloseKey(key);
     return e;
 }
@@ -191,7 +192,7 @@ bool CloseRunningApp() {
 // double-clicked.
 // Nothing is started where this desktop has no shell (a scripted install as SYSTEM, a service's
 // session): asking COM for the shell's windows there would start a server just to find none.
-HRESULT StartTrayOnDesktop(const std::wstring &targetDir) {
+HRESULT StartOnDesktop(const std::wstring &targetDir,const wchar_t *arguments) {
     if (!GetShellWindow()) return S_FALSE;
     ComPtr<IShellWindows> windows;
     HRESULT hr = CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows));
@@ -217,7 +218,7 @@ HRESULT StartTrayOnDesktop(const std::wstring &targetDir) {
     BSTR file = SysAllocString(AppPath(targetDir).c_str());
     VARIANT args{}, dir{}, verb{}, show{};
     args.vt = dir.vt = verb.vt = VT_BSTR;
-    args.bstrVal = SysAllocString(L"--tray");
+    args.bstrVal = SysAllocString(arguments);
     dir.bstrVal = SysAllocString(targetDir.c_str());
     verb.bstrVal = SysAllocString(L"open");
     show.vt = VT_I4;
@@ -245,7 +246,7 @@ DWORD DirSizeKb(const std::wstring &dir) {
     return (DWORD)(total / 1024);
 }
 
-DWORD WriteUninstallEntry(const std::wstring &targetDir) {
+DWORD WriteUninstallEntry(const std::wstring &targetDir, const std::wstring &version = FromUtf8(ANIMELOGON_VERSION)) {
     HKEY key = nullptr;
     DWORD e = RegCreateKeyExW(HKEY_LOCAL_MACHINE, kUninstallKey, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY,
                               nullptr, &key, nullptr);
@@ -253,7 +254,7 @@ DWORD WriteUninstallEntry(const std::wstring &targetDir) {
     const std::wstring uninstall = L"\"" + targetDir + L"\\uninstall.exe\"";
     const DWORD results[] = {
         WriteRegString(key, L"DisplayName", kDisplayName),
-        WriteRegString(key, L"DisplayVersion", FromUtf8(ANIMELOGON_VERSION)),
+        WriteRegString(key, L"DisplayVersion", version),
         WriteRegString(key, L"Publisher", FromUtf8(ANIMELOGON_COMPANY)),
         WriteRegString(key, L"URLInfoAbout", kProjectUrl),
         WriteRegString(key, L"HelpLink", std::wstring(kProjectUrl) + L"/issues"),
@@ -315,20 +316,11 @@ DWORD PlaceBundledWallpaper() {
     return e;
 }
 
-// The stores from before themes, videos\ and skins\. Nothing reads them, and nothing in them
-// carries over: themes replaced them without a migration.
-void RemoveOldStores() {
-    for (const std::wstring &dir : {paths::DataDir() + L"\\videos", paths::DataDir() + L"\\skins"}) {
-        const DWORD e = secure::RemoveTree(dir);
-        if (e != ERROR_SUCCESS) ALOG(L"%s cannot be removed (%lu)", dir.c_str(), e);
-    }
-}
-
 // Whether settings.ini names a theme. One from before themes does not, and its keys mean
 // nothing to this version.
 bool SettingsNameATheme() {
     std::vector<uint8_t> bytes;
-    if (!secure::ReadFileBytes(paths::SettingsPath(), &bytes, kMaxSettingsBytes)) return false;
+    if (!ReadSettingsSnapshot(&bytes) && !secure::ReadFileBytes(paths::SettingsPath(), &bytes, kMaxSettingsBytes)) return false;
     const size_t skip = (bytes.size() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) ? 3 : 0;
     return NamesATheme(FromUtf8(std::string_view((const char *)bytes.data() + skip, bytes.size() - skip)));
 }
@@ -414,6 +406,8 @@ DWORD Place(const wchar_t *name, USHORT arch, const std::wstring &to, bool requi
 }
 
 }  // namespace
+
+HRESULT OpenAppOnDesktop(const std::wstring &targetDir) { return StartOnDesktop(targetDir,L"--show library"); }
 
 std::wstring ProgramFilesDir() {
     const std::wstring dir = KnownFolder(FOLDERID_ProgramFiles);
@@ -535,9 +529,44 @@ Report Install(const std::wstring &targetDir, const InstallOptions &options) {
     // it was running: until then the previous install is registered as it was, and it is better
     // that its logon screen runs than that Windows' lock screen stays off with nothing drawing it.
     bool restartOnFailure = false;
+    FileTransaction transaction(targetDir);
+    bool filesPending = false;
+    auto recoverUpgrade = [&] {
+        return transaction.Recover([]() -> DWORD {
+            DWORD error = machine::StopLauncherService();
+            if (error == ERROR_SUCCESS) CloseRunningApp();
+            return error;
+        }, [](const std::wstring &state) -> DWORD {
+            // Three flags, the previous version, then the protected installation directory.
+            const auto split = state.find(L'|', 4);
+            if (state.size() < 6 || state[3] != L'|' || split == state.npos ||
+                state.substr(0,3).find_first_not_of(L"01") != state.npos) return ERROR_INVALID_DATA;
+            const auto dir = state.substr(split + 1);
+            if (!InstallDirAllowed(dir)) return ERROR_BAD_PATHNAME;
+            DWORD e = machine::WriteInstallRecord(dir);
+            if (e == ERROR_SUCCESS) e = WriteUninstallEntry(dir, state.substr(4, split - 4));
+            if (e == ERROR_SUCCESS) e = machine::InstallService(LauncherPath(dir));
+            if (e == ERROR_SUCCESS && state[2] == L'1' && !machine::WindowsLockScreenApplied())
+                e = machine::ApplyWindowsLockScreen(paths::BackgroundPath());
+            if (e == ERROR_SUCCESS && state[2] == L'0' && machine::WindowsLockScreenApplied())
+                e = machine::RestoreWindowsLockScreen();
+            if (e == ERROR_SUCCESS) e = machine::SetServiceAutoStart(state[0] == L'1');
+            if (e == ERROR_SUCCESS && state[1] == L'1') e = machine::StartLauncherService();
+            return e;
+        });
+    };
     auto fail = [&](const std::wstring &message) {
         r.message = message;
         ALOG(L"install: %s", message.c_str());
+        if (filesPending) {
+            const DWORD recovered = recoverUpgrade();
+            ALOG(L"install: file rollback result %lu", recovered);
+            if (recovered != ERROR_SUCCESS) {
+                r.message += L"\n" + WithError(Tr("install.error.copy", {{L"name", L"upgrade rollback"}}), recovered);
+                return r;
+            }
+            restartOnFailure = false;
+        }
         if (restartOnFailure) {
             const DWORD started = machine::StartLauncherService();
             ALOG(L"install: the previous service %s (%lu)", started == ERROR_SUCCESS ? L"started again" : L"did not start again", started);
@@ -561,17 +590,52 @@ Report Install(const std::wstring &targetDir, const InstallOptions &options) {
     }
 
     // What there was before, for an install that leaves switching on to the person.
-    const bool fresh = machine::InstallDir().empty();
+    DWORD e = recoverUpgrade();
+    if (e != ERROR_SUCCESS) return fail(WithError(Tr("install.error.copy", {{L"name", L"upgrade rollback"}}), e));
+    const auto previousDirectory = machine::InstallDir();
+    const bool fresh = previousDirectory.empty();
     const bool wasOn = !fresh && machine::IsOn();
 
     // Stop any previous install before touching its files.
     if (options.progress) options.progress(0.02, Tr("install.step.stop"));
     const DWORD before = machine::ServiceState();
+    std::vector<const wchar_t *> programs = payload::Names(payload::Kind::Program);
+    const auto runtimes=payload::Names(payload::Kind::Runtime);
+    programs.insert(programs.end(),runtimes.begin(),runtimes.end());
+    if (!fresh) {
+        wchar_t version[128]{};
+        DWORD size=sizeof(version);
+        e=RegGetValueW(HKEY_LOCAL_MACHINE,kUninstallKey,L"DisplayVersion",RRF_RT_REG_SZ|RRF_SUBKEY_WOW6464KEY,
+                       nullptr,version,&size);
+        if (e!=ERROR_SUCCESS && e!=ERROR_FILE_NOT_FOUND) return fail(WithError(Tr("install.error.register"),e));
+        std::wstring state;
+        state += machine::ServiceAutoStart() ? L'1' : L'0';
+        state += (before == SERVICE_RUNNING || before == SERVICE_START_PENDING) ? L'1' : L'0';
+        state += machine::WindowsLockScreenApplied() ? L'1' : L'0';
+        state += L"|" + std::wstring(version) + L"|" + previousDirectory;
+        auto files = programs;
+        const auto documents = payload::Names(payload::Kind::Document);
+        files.insert(files.end(), documents.begin(), documents.end());
+        files.insert(files.end(), std::begin(kRetired), std::end(kRetired));
+        if (!paths::CreateDirectories(targetDir)) return fail(Tr("install.error.mkdir", {{L"dir", targetDir}}));
+        e = transaction.Begin(files,state);
+        if (e != ERROR_SUCCESS) return fail(WithError(Tr("install.error.copy", {{L"name", L"upgrade backup"}}), e));
+        filesPending = true;
+    }
     const DWORD stopped = machine::StopLauncherService();
+    if (stopped != ERROR_SUCCESS) {
+        r.message = WithError(Tr("install.step.stop"), stopped);
+        ALOG(L"install: stopping the service failed (%lu); no payload replaced", stopped);
+        return r;
+    }
     restartOnFailure = before == SERVICE_RUNNING || before == SERVICE_START_PENDING;
+    if (!fresh && before) {
+        e = machine::SetServiceAutoStart(false);
+        if (e != ERROR_SUCCESS) return fail(WithError(Tr("install.error.service"), e));
+    }
 
     // The data directory before anything is written into it, the log included.
-    DWORD e = PrepareDataDir();
+    e = PrepareDataDir();
     if (e != ERROR_SUCCESS) return fail(WithError(Tr("install.error.data"), e));
     log::Open(paths::LogPath(L"install.log"));
     ALOG(L"install: version %S for %s into %s (Windows runs on %s; this setup program is %s and carries %s)", ANIMELOGON_VERSION,
@@ -581,10 +645,8 @@ Report Install(const std::wstring &targetDir, const InstallOptions &options) {
              for (USHORT m : payload::Carried()) list += (list.empty() ? L"" : L", ") + payload::MachineName(m);
              return list.empty() ? std::wstring(L"nothing, installing the files beside it") : list;
          }().c_str());
-    if (stopped != ERROR_SUCCESS) ALOG(L"install: stopping the service failed (%lu)", stopped);
     if (restartOnFailure) ALOG(L"install: the previous service was running");
     at(0.10, "install.step.data");
-    RemoveOldStores();
 
     at(0.15, "install.step.close_app");
     CloseRunningApp();
@@ -594,9 +656,6 @@ Report Install(const std::wstring &targetDir, const InstallOptions &options) {
     // An uninstall with no restart since left what it could not delete, uninstall.exe and the
     // directory at least, to be deleted at the next restart: that would now take the new copy.
     restart::KeepInstalled(targetDir);
-    std::vector<const wchar_t *> programs = payload::Names(payload::Kind::Program);
-    const auto runtimes=payload::Names(payload::Kind::Runtime);
-    programs.insert(programs.end(),runtimes.begin(),runtimes.end());
     size_t placed = 0;
     for (const wchar_t *program : programs) {
         e = Place(program, arch, targetDir + L"\\" + program, true);
@@ -635,6 +694,11 @@ Report Install(const std::wstring &targetDir, const InstallOptions &options) {
     // not create is replaced with the defaults, and so is one from before themes: the default
     // theme, with nothing changed about it.
     at(0.70, "install.step.settings");
+    std::vector<uint8_t> savedSnapshot;
+    if (ReadSettingsSnapshot(&savedSnapshot) && !secure::IsAdminOwnedFile(paths::SettingsPath(), &why)) {
+        e=secure::WriteBytes(paths::SettingsPath(),savedSnapshot.data(),savedSnapshot.size());
+        if (e!=ERROR_SUCCESS) return fail(WithError(Tr("install.error.settings"),e));
+    }
     bool defaults = !secure::IsAdminOwnedFile(paths::SettingsPath(), &why);
     if (defaults) ALOG(L"install: settings.ini %s -- writing defaults", why.c_str());
     else if ((defaults = !SettingsNameATheme())) ALOG(L"install: settings.ini names no theme -- writing defaults");
@@ -643,8 +707,25 @@ Report Install(const std::wstring &targetDir, const InstallOptions &options) {
         e = secure::WriteBytes(paths::SettingsPath(), text.data(), text.size());
         if (e != ERROR_SUCCESS) return fail(WithError(Tr("install.error.settings"), e));
     }
+    // Pre-created administrator-owned slots allow durable commits by an ordinary user.
+    const auto settingsLock=paths::SettingsPath()+L".lock";
+    if(!secure::IsAdminOwnedFile(settingsLock,&why)) {
+        e=secure::WriteBytes(settingsLock,nullptr,0);
+        if(e!=ERROR_SUCCESS)return fail(WithError(Tr("install.error.settings"),e));
+    }
+    e=secure::GrantUsersWrite(settingsLock);
+    if(e!=ERROR_SUCCESS)return fail(WithError(Tr("install.error.settings"),e));
+    for (unsigned slot=0; slot<2; ++slot) {
+        const auto file=paths::SettingsPath()+L".snapshot"+std::to_wstring(slot);
+        if (defaults || !secure::IsAdminOwnedFile(file,&why)) {
+            e=secure::WriteBytes(file,nullptr,0);
+            if (e!=ERROR_SUCCESS) return fail(WithError(Tr("install.error.settings"),e));
+        }
+        e=secure::GrantUsersWrite(file);
+        if (e!=ERROR_SUCCESS) return fail(WithError(Tr("install.error.settings"),e));
+    }
     e = secure::GrantUsersWrite(paths::SettingsPath());
-    if (e != ERROR_SUCCESS) ALOG(L"install: settings.ini stays administrators-only (%lu)", e);
+    if (e != ERROR_SUCCESS) return fail(WithError(Tr("install.error.settings"),e));
 
     // Recorded before Windows is touched, so that from here on a failure can be uninstalled.
     at(0.75, "install.step.register");
@@ -684,7 +765,7 @@ Report Install(const std::wstring &targetDir, const InstallOptions &options) {
         // with Windows, which only an Vesper that is on does.
         if (wasOn) {
             e = machine::StartLauncherService();
-            if (e != ERROR_SUCCESS) ALOG(L"install: the service did not start again (%lu)", e);
+            if (e != ERROR_SUCCESS) return fail(WithError(Tr("install.error.service"), e));
         } else {
             e = machine::SetServiceAutoStart(false);
             if (e != ERROR_SUCCESS) {
@@ -737,10 +818,15 @@ Report Install(const std::wstring &targetDir, const InstallOptions &options) {
     e = WriteRunEntry(targetDir);
     if (e != ERROR_SUCCESS) ALOG(L"install: no Run entry for the icon (%lu)", e);
     // Now too, for whoever is signed in here.
-    const HRESULT tray = StartTrayOnDesktop(targetDir);
+    const HRESULT tray = StartOnDesktop(targetDir,L"--tray");
     if (tray == S_FALSE) ALOG(L"install: no shell on this desktop to start the icon in");
     else if (FAILED(tray)) ALOG(L"install: the icon was not started (0x%08lx)", (unsigned long)tray);
 
+    if (filesPending) {
+        e = transaction.Commit();
+        if (e != ERROR_SUCCESS) return fail(WithError(Tr("install.error.copy", {{L"name", L"upgrade commit"}}), e));
+        filesPending = false;
+    }
     r.ok = true;
     r.message = Tr(options.setupInApp && machine::SetupPending() ? "install.done_setup_in_app" : "install.done");
     if (!switchedOff.empty()) r.message += L"\n\n" + Tr("install.others_off", {{L"name", switchedOff}});
@@ -773,6 +859,31 @@ Report Uninstall(bool keepData, const Progress &progress) {
     at(0.05, "uninstall.step.close_app");
     CloseRunningApp();
 
+    // Restore first. A failed attempt keeps its service, files and uninstall entry for retry.
+    at(0.15, "uninstall.step.lock_screen");
+    const DWORD stopped = machine::StopLauncherService();
+    if (stopped != ERROR_SUCCESS) {
+        problem("uninstall.problem.service", stopped);
+        r.message = Tr("uninstall.partial", {{L"list", problems.front()}});
+        return r;
+    }
+    // A stopped service handles pending per-user settings in restore-only mode.
+    const DWORD signIn = machine::AskServiceToRestore();
+    if (signIn != ERROR_SUCCESS) problem("uninstall.problem.sign_in", signIn);
+    const DWORD restored = machine::RestoreWindowsLockScreen();
+    if (restored != ERROR_SUCCESS) problem("uninstall.problem.lock_screen", restored);
+    if (!problems.empty()) {
+        r.message = Tr("uninstall.partial", {{L"list", problems.front()}}) +
+                    Tr("sentence.separator") + Tr("uninstall.partial.restore");
+        return r;
+    }
+    const DWORD removed = machine::RemoveService();
+    if (removed != ERROR_SUCCESS) {
+        problem("uninstall.problem.service", removed);
+        r.message = Tr("uninstall.partial", {{L"list", problems.front()}});
+        return r;
+    }
+
     at(0.15, "uninstall.step.entry");
     const std::pair<REFKNOWNFOLDERID, const wchar_t *> links[] = {
         {FOLDERID_CommonPrograms, kShortcut}, {FOLDERID_CommonPrograms, kOldShortcut}, {FOLDERID_PublicDesktop, kShortcut}};
@@ -791,19 +902,6 @@ Report Uninstall(bool keepData, const Progress &progress) {
     if (e != ERROR_SUCCESS) problem("uninstall.problem.file_type", e);
     assoc::Notify();
 
-    // Only the service can write these back, so before it goes.
-    at(0.30, "uninstall.step.service");
-    const DWORD signIn = machine::AskServiceToRestore();
-    if (signIn != ERROR_SUCCESS) problem("uninstall.problem.sign_in", signIn);
-
-    e = machine::RemoveService();
-    if (e != ERROR_SUCCESS) problem("uninstall.problem.service", e);
-
-    // Restore what Windows draws before removing files, so nothing points at a deleted file.
-    at(0.55, "uninstall.step.lock_screen");
-    const DWORD restored = machine::RestoreWindowsLockScreen();
-    if (restored != ERROR_SUCCESS) problem("uninstall.problem.lock_screen", restored);
-
     if (!keepData) {
         at(0.70, "uninstall.step.data");
         e = secure::RemoveTree(paths::DataDir());
@@ -813,7 +911,6 @@ Report Uninstall(bool keepData, const Progress &progress) {
         // What somebody's session last reported is not kept; the service deletes it when it
         // stops, and this covers a service that could not.
         secure::RemoveTree(paths::LogDir());
-        RemoveOldStores();
         machine::ClearPausedMarker();
         DeleteFileW(live::Path().c_str());
     }

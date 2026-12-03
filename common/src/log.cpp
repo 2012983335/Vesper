@@ -1,9 +1,12 @@
 #include "animelogon/log.h"
 
 #include <windows.h>
+#include <dbghelp.h>
+#include <sddl.h>
 
 #include <cstdarg>
 #include <cwchar>
+#include <cwctype>
 
 #include "animelogon/paths.h"
 #include "animelogon/secure.h"
@@ -127,7 +130,7 @@ void AppendLocked(const std::string &bytes) {
 }
 
 std::string FormatLine(const wchar_t *format, va_list args) {
-    const std::wstring body = FormatV(format, args);
+    const std::wstring body = Redact(FormatV(format, args));
     SYSTEMTIME st;
     GetLocalTime(&st);
     const std::wstring line =
@@ -139,6 +142,32 @@ std::string FormatLine(const wchar_t *format, va_list args) {
 }
 
 }  // namespace
+
+std::wstring Redact(std::wstring text) {
+    auto lower=[](std::wstring value) {for(auto &letter:value)letter=static_cast<wchar_t>(towlower(letter));return value;};
+    for (const auto *scheme:{L"https://",L"http://"}) {
+        size_t at=0;
+        while ((at=lower(text).find(scheme,at))!=text.npos) {
+            const auto end=text.find_first_of(L" \t\r\n\"'<>\u3000",at);
+            text.replace(at,end==text.npos?text.size()-at:end-at,L"[URL redacted]");
+            at+=14;
+        }
+    }
+    for (const auto *key:{L"apikey",L"api_key",L"access_token",L"authorization",L"password",L"token"}) {
+        size_t at=0;
+        while ((at=lower(text).find(key,at))!=text.npos) {
+            if (at && (iswalnum(text[at-1]) || text[at-1]==L'_')) {++at;continue;}
+            size_t endKey=at+wcslen(key);
+            if (at && endKey<text.size() && (text[at-1]==L'"' || text[at-1]==L'\'') && text[endKey]==text[at-1]) ++endKey;
+            const auto separator=text.find_first_not_of(L" \t",endKey);
+            if (separator==text.npos || (text[separator]!=L'=' && text[separator]!=L':')) {++at;continue;}
+            const auto end=text.find_first_of(L"\r\n",separator+1);
+            text.replace(separator+1,end==text.npos?text.size()-separator-1:end-separator-1,L" [redacted]");
+            at=separator+12;
+        }
+    }
+    return text;
+}
 
 void Open(const std::wstring &path) {
     // The machine log directory is the installer's to create: made here by a privileged
@@ -158,6 +187,35 @@ void Open(const std::wstring &path) {
 void RecordCrash(EXCEPTION_POINTERS *e) {
     const auto *r=e?e->ExceptionRecord:nullptr;
     TryWrite(L"CRASH: exception=0x%08lX address=%p thread=%lu",r?r->ExceptionCode:0,r?r->ExceptionAddress:nullptr,GetCurrentThreadId());
+    // One bounded, access-restricted dump per log. It is not included in diagnostic JSON.
+    if (!TryAcquireSRWLockExclusive(&g_lock)) return;
+    const auto path=g_path && !g_path->empty() && MayWriteLocked() ? *g_path+L".dmp" : std::wstring{};
+    ReleaseSRWLockExclusive(&g_lock);
+    if (path.empty()) return;
+    HMODULE module=LoadLibraryExW(L"dbghelp.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!module) return;
+    using Dump=BOOL (WINAPI *)(HANDLE,DWORD,HANDLE,MINIDUMP_TYPE,
+        PMINIDUMP_EXCEPTION_INFORMATION,PMINIDUMP_USER_STREAM_INFORMATION,PMINIDUMP_CALLBACK_INFORMATION);
+    const auto write=reinterpret_cast<Dump>(GetProcAddress(module,"MiniDumpWriteDump"));
+    PSECURITY_DESCRIPTOR descriptor=nullptr;
+    if (write && ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;SY)(A;;FA;;;OW)",
+            SDDL_REVISION_1,&descriptor,nullptr)) {
+        SECURITY_ATTRIBUTES access{sizeof(access),descriptor,FALSE};
+        HANDLE file=CreateFileW(path.c_str(),GENERIC_WRITE|WRITE_DAC,0,&access,OPEN_ALWAYS,FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+        if (file!=INVALID_HANDLE_VALUE) {
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (GetFileInformationByHandle(file,&info) && info.nNumberOfLinks==1 &&
+                !(info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) &&
+                SetKernelObjectSecurity(file,DACL_SECURITY_INFORMATION|PROTECTED_DACL_SECURITY_INFORMATION,descriptor) &&
+                SetEndOfFile(file)) {
+                MINIDUMP_EXCEPTION_INFORMATION exception{GetCurrentThreadId(),e,FALSE};
+                write(GetCurrentProcess(),GetCurrentProcessId(),file,MiniDumpNormal,e?&exception:nullptr,nullptr,nullptr);
+            }
+            CloseHandle(file);
+        }
+        LocalFree(descriptor);
+    }
+    FreeLibrary(module);
 }
 namespace { LONG WINAPI Crash(EXCEPTION_POINTERS *e){RecordCrash(e);return EXCEPTION_EXECUTE_HANDLER;} }
 void InstallCrashHandler(){SetErrorMode(GetErrorMode()|SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);SetUnhandledExceptionFilter(Crash);}

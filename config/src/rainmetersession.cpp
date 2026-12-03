@@ -54,11 +54,11 @@ void CopyTree(const fs::path &from, const fs::path &to, const std::function<bool
     uint64_t bytes = 0;
     size_t files = 0;
     fs::create_directories(NativePath(to));
-    for (const auto &entry : fs::recursive_directory_iterator(from)) {
+    for (const auto &entry : fs::recursive_directory_iterator(NativePath(from))) {
         if (keepGoing && !keepGoing()) throw std::runtime_error("Operation cancelled");
         if (GetFileAttributesW(NativePath(entry.path()).c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
             throw std::runtime_error("Linked resources are not supported");
-        const auto target = to / fs::relative(entry.path(), from);
+        const auto target = to / entry.path().lexically_relative(fs::path(NativePath(from)));
         if (entry.is_directory()) fs::create_directories(NativePath(target));
         else if (entry.is_regular_file()) {
             if (plugins && _wcsicmp(entry.path().filename().c_str(),L"VesperCapture.dll")==0)
@@ -87,10 +87,14 @@ bool PrepareSkin(const std::wstring &engineDirectory, const std::wstring &skinFi
                  const std::wstring &packageRoot, const std::wstring &sessionDirectory,
                  PreparedSkin *prepared, std::wstring *error, const std::function<bool()> &keepGoing) {
     try {
-        const auto root = fs::canonical(packageRoot), selected = fs::canonical(skinFile);
-        const auto relative = selected.lexically_relative(root);
+        auto root = fs::canonical(packageRoot);
+        const auto selected = fs::canonical(skinFile);
+        auto relative = selected.lexically_relative(root);
         if (relative.empty() || relative.is_absolute() || *relative.begin() == L".." ||
             _wcsicmp(selected.extension().c_str(), L".ini") != 0) throw std::runtime_error("Invalid skin selection");
+        // Older stored ZIP imports included the outer archive wrapper. Use only this RMSKIN's resources/plugins.
+        for(auto parent=selected.parent_path();parent!=root&&parent!=parent.parent_path();parent=parent.parent_path())
+            if(_wcsicmp(parent.filename().c_str(),L"Skins")==0){root=parent.parent_path();relative=selected.lexically_relative(root);break;}
         const auto session = fs::absolute(sessionDirectory).lexically_normal();
         const auto nested = session.lexically_relative(root);
         if (!nested.empty() && !nested.is_absolute() && *nested.begin() != L"..")
@@ -98,7 +102,7 @@ bool PrepareSkin(const std::wstring &engineDirectory, const std::wstring &skinFi
         if (fs::exists(session)) throw std::runtime_error("Preview session already exists");
         bool needsX86=false;
         size_t inspected=0;
-        for (const auto &entry : fs::recursive_directory_iterator(root)) {
+        for (const auto &entry : fs::recursive_directory_iterator(NativePath(root))) {
             if (++inspected>10000) throw std::runtime_error("Resource count limit exceeded");
             if (keepGoing && !keepGoing()) throw std::runtime_error("Operation cancelled");
             if (GetFileAttributesW(NativePath(entry.path()).c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
@@ -127,10 +131,11 @@ bool PrepareSkin(const std::wstring &engineDirectory, const std::wstring &skinFi
         PreparedSkin next;
         next.config = fs::relative(file.parent_path(), skinRoot).wstring();
         next.variant = file.filename().wstring();
+        next.source = relative.wstring();
         if (next.config.find_first_of(L"\"\r\n") != std::wstring::npos || next.variant.find_first_of(L"\"\r\n") != std::wstring::npos)
             throw std::runtime_error("Invalid skin command name");
         // Copy the matching plugin directory with its dependency files. Keep newer bundled plugins.
-        for (const auto &entry : fs::recursive_directory_iterator(session / L"package")) {
+        for (const auto &entry : fs::recursive_directory_iterator(NativePath(session / L"package"))) {
             if (entry.is_directory() && _wcsicmp(entry.path().filename().c_str(),needsX86?L"32bit":L"64bit")==0 &&
                 _wcsicmp(entry.path().parent_path().filename().c_str(),L"Plugins")==0) {
                 for (const auto &plugin : fs::directory_iterator(entry.path())) {
@@ -148,10 +153,10 @@ bool PrepareSkin(const std::wstring &engineDirectory, const std::wstring &skinFi
         if (FAILED(CoCreateGuid(&id))) throw std::runtime_error("Cannot allocate frame channel");
         wchar_t guid[40]{};StringFromGUID2(id, guid, 40);
         std::wstring prefix(guid + 1, 36);
-        std::ifstream input(file, std::ios::binary);
+        std::ifstream input(fs::path(NativePath(file)), std::ios::binary);
         unsigned char bom[2]{};input.read(reinterpret_cast<char *>(bom), 2);input.close();
         const std::wstring section = L"\r\n[VesperCaptureBridge]\r\nMeasure=Plugin\r\nPlugin=VesperCapture\r\nCapturePrefix=" + prefix + L"\r\n";
-        std::ofstream append(file, std::ios::binary | std::ios::app);
+        std::ofstream append(fs::path(NativePath(file)), std::ios::binary | std::ios::app);
         if (bom[0] == 0xff && bom[1] == 0xfe) append.write(reinterpret_cast<const char *>(section.data()), section.size()*sizeof(wchar_t));
         else {
             std::string ascii;
@@ -163,7 +168,7 @@ bool PrepareSkin(const std::wstring &engineDirectory, const std::wstring &skinFi
         append.close();
         const auto settings = session / L"Rainmeter.ini";
         WriteUnicode(settings, L"[Rainmeter]\r\nVesperFramePrefix=" + prefix + L"\r\nSkinPath=" + skinRoot.wstring() +
-            L"\\\r\nLogging=1\r\nDisableVersionCheck=1\r\nDisableAutoUpdate=1\r\n");
+            L"\\\r\nTrayIcon=0\r\nLogging=1\r\nDisableVersionCheck=1\r\nDisableAutoUpdate=1\r\n");
         next.engine = (session / L"engine" / L"Rainmeter.exe").wstring();
         next.settings = settings.wstring();
         *prepared = std::move(next);

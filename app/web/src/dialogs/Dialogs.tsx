@@ -320,6 +320,7 @@ function RainmeterDialog({d}: {d: Extract<DialogState,{kind:'rainmeter'}>}) {
               <RainmeterImage key={skin.token} token={skin.token} live onDiagnostic={setDiagnostic}/>
             </div>
             <p className="t-cap3">{tr('rainmeter.catalog.actual')}</p>
+            {skin.information&&<p className="t-cap3">{skin.information}</p>}
             {diagnostic&&<details className="rm-warning"><summary>{tr('rainmeter.catalog.incomplete')}</summary>
               <p>{tr('rainmeter.catalog.incomplete_hint')}</p><p>{diagnostic}</p></details>}
             {group.nameKey==='spectrum'&&<p className="t-cap3">{tr('rainmeter.catalog.audio')}</p>}

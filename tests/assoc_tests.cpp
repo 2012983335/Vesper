@@ -237,6 +237,11 @@ TEST(AppTellsItsRolesApartAsBefore) {
     CHECK(Read({L"--switch-on"}, &a) == app::Role::Helper);
     CHECK(Read({L"--agent", L"--tray"}, &a) == app::Role::Helper);  // the helper refuses it
     CHECK(Read({L"--tray", L"--sandbox", L"D:\\box"}, &a) == app::Role::App && a.tray && a.dir == L"D:\\box");
+    CHECK(Read({L"--tray", L"--startup"}, &a) == app::Role::App && a.tray && a.startup);
+    CHECK(Read({L"--startup", L"--tray"}, &a) == app::Role::App && a.tray && a.startup);
+    CHECK(Read({L"--startup"}, &a) == app::Role::Unrecognized);
+    CHECK(Read({L"--tray", L"--startup", L"--startup"}, &a) == app::Role::Unrecognized);
+    CHECK(Read({L"--tray", L"--startup", L"--show", L"library"}, &a) == app::Role::Unrecognized);
     CHECK(Read({L"--show", L"switch"}, &a) == app::Role::App && a.show == L"switch");
     CHECK(Read({L"--show", L"elsewhere"}, &a) == app::Role::Unrecognized);
     CHECK(Read({L"--sandbox"}, &a) == app::Role::Unrecognized);

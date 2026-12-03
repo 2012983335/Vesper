@@ -354,7 +354,7 @@ bool WaitForLogonScreen(Presenter &presenter, Scenes &scenes, bool *dismissed) {
                      L"one is ready before the next lock");
                 return false;
             }
-            if (replan.Due(parkedplan::StampOf(animelogon::paths::SettingsPath()), displaylayout::Current(), planCheck)) {
+            if (replan.Due(parkedplan::SettingsStampOf(animelogon::paths::SettingsPath()), displaylayout::Current(), planCheck)) {
                 const plan::Plan next =
                     plan::Build(animelogon::LoadSettings(false), animelogon::EnumerateMonitors(), animelogon::DiskStore());
                 const bool scene = std::any_of(next.displays.begin(), next.displays.end(),

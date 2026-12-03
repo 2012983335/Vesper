@@ -65,6 +65,7 @@ struct Host::State {
     int width = 0, height = 0;
     bool importing = false, received = false;
     bool web = false;
+    DWORD childPid = 0;
     LONG frame = 0;
     std::vector<std::array<float,4>> bounds;
     ComPtr<ID3D11Device> device;
@@ -76,6 +77,12 @@ struct Host::State {
         if (command) InterlockedExchange(&command->stop, 1);
         if (process && WaitForSingleObject(process, web ? 3000 : 200) != WAIT_OBJECT_0) TerminateProcess(process, 0);
         if (process) WaitForSingleObject(process, 1000);
+        // Wallpaper Engine owns its capture window outside our job. Reclaim this window
+        // even when web.exe crashed before its own closeWallpaper cleanup could run.
+        if (web && childPid) {
+            const auto title=L"Vesper Scene "+std::to_wstring(childPid);
+            if(HWND window=FindWindowW(nullptr,title.c_str()))PostMessageW(window,WM_CLOSE,0,0);
+        }
         if (job) CloseHandle(job);
         if (process) CloseHandle(process);
         if (command) UnmapViewOfFile(command);
@@ -199,6 +206,7 @@ struct Host::State {
         record(ok, L"starting scene.exe");
         if (ok) {
             process = pi.hProcess;
+            childPid = pi.dwProcessId;
             ok = AssignProcessToJobObject(job, process) != FALSE;
             if (ok) ok = ResumeThread(pi.hThread) != (DWORD)-1;
             if (!ok) TerminateProcess(process, 0);

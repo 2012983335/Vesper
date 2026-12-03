@@ -93,4 +93,10 @@ WebView2 Loader 的本地许可与 NOTICE 单独保留，不能把整个 Edge �
 
 管理界面的「关于」入口已精简，以上文件仍保留在安装目录。导入的壁纸、Live2D 模型、音乐及 Wallpaper Engine 创意工坊作品仍受各自作者授权约束；项目开源许可不代替这些资源的授权。
 
-Rainmeter 兼容导入由本项目的 INI 转换器实现（config/src/rainmeter.cpp），不打包或启动 Rainmeter，也不使用其源码。嵌套的 RMSKIN／ZIP 读取使用 Windows 自带 PowerShell 的 .NET ZipArchive，按数量、展开大小和深度限制提取配置及静态图片。图片由用户进程中的 Windows WIC 转换为受限的预乘 BGRA 像素数据，原生组件渲染器通过 Direct2D 绘制；锁屏端无需解码原始图片。转换不执行包内脚本或插件。时间字段由系统时间格式接口提供，原皮肤作者和许可元数据随转换保留，导入不改变原皮肤的授权。
+Rainmeter 的原生转换路径仍由 INI 转换器实现（config/src/rainmeter.cpp），不会执行脚本或插件。新增的原始皮肤运行路径在开发构建中内置 Rainmeter 4.5.28.3936 x64/x86，来源与归档 SHA256 固定在 tools/prepare-rainmeter-runtime.py 和 vendor/rainmeter/manifest.json；用户无需另行安装 Rainmeter。Rainmeter 使用 GNU GPL v2 或更新版本，其 LICENSE.txt、源码地址随内置引擎保留。UsageMonitor 插件修复了缺失性能计数器语言表时的空引用，修改后的完整插件源码、API 包装和导出工具源码在 vendor/rainmeter/usagemonitor，并随运行时安装到 Source/UsageMonitor。对应源码和独立构建命令见其中的 SOURCE.txt。Roslyn 4.8 与 Microsoft ILDAsm 6.0 仅为固定哈希的构建工具，不随产品分发。
+
+原始皮肤的脚本和插件在用户会话的私有 Rainmeter 进程执行。VesperCapture 桥接取得预乘 BGRA 像素，编辑器通过图像接口合成；锁屏服务校验代理进程身份，验证像素包的版本、尺寸、位置和数量，再转发到 SYSTEM 所有的共享内存。锁屏渲染器只读像素，不加载第三方脚本或 DLL。内置引擎的更新检查与自动安装均禁用。原生转换和原始运行是两条不同路径；现阶段不能声称所有皮肤、外部插件、外部程序依赖与交互均已验收。
+
+Rainmeter 核心也从固定提交 `cbd528813fa72fd48fb946c0e994367ed1aca415` 构建：`vendor/rainmeter/core/Skin.cpp` 与 `Skin.h` 修复消息循环重入时刷新释放正在使用的组件问题。构建入口是 `tools/build-rainmeter-core.py`，上游源码归档的 SHA256 固定在其中。安装包携带 `runtime/rainmeter/Source/Core/source.zip`，内含本次修改后的完整对应源码、版本头、许可、CMake 构建入口与构建说明，覆盖 x64 和 x86 核心。文件名和原始 Rainmeter 插件 API 保持一致；这不代表所有皮肤行为均已验证。
+
+`vendor/rainmeter/core/TrayIcon.cpp` 禁止带有 `VesperFramePrefix` 的私有引擎注册托盘图标，覆盖尚未激活皮肤时上游强制显示图标的路径，避免预览进程结束后留下图标残影。普通 Rainmeter 实例的托盘行为保持上游实现；该修改也包含在对应源码归档中。

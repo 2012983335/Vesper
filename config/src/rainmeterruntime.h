@@ -24,6 +24,9 @@ public:
     std::vector<HWND> Windows() const;
     HWND SkinWindow(const std::wstring &config,const std::wstring &variant) const;
     bool Running() const;
+    bool Responsive() const;
+    bool HasScriptErrorDialog() const;
+    DWORD ExitCode() const;
     bool ReadFrame(HWND window, Frame *frame) const;
     void Stop();
 private:

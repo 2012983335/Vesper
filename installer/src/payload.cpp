@@ -1,4 +1,5 @@
 #include "payload.h"
+#include "animelogon/text.h"
 
 #include <algorithm>
 
@@ -125,13 +126,17 @@ DWORD Write(const wchar_t *name, USHORT machine, const std::wstring &path) {
     if (!Bytes(name, machine, &data, &size)) return ERROR_FILE_NOT_FOUND;
     // Written fresh, so nothing comes along that a copy would carry over (the zone a download
     // was marked with, an old file's ACL).
-    HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const auto staging = path + L"." + animelogon::RandomHex(8) + L".tmp";
+    HANDLE h = CreateFileW(staging.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return GetLastError();
     DWORD wrote = 0;
-    const BOOL ok = WriteFile(h, data, size, &wrote, nullptr) && wrote == size;
-    const DWORD e = ok ? ERROR_SUCCESS : GetLastError();
+    const BOOL ok = WriteFile(h, data, size, &wrote, nullptr);
+    DWORD e = !ok ? GetLastError() : wrote != size ? ERROR_WRITE_FAULT : ERROR_SUCCESS;
+    if (e == ERROR_SUCCESS && !FlushFileBuffers(h)) e = GetLastError();
     CloseHandle(h);
-    if (e != ERROR_SUCCESS) DeleteFileW(path.c_str());
+    if (e == ERROR_SUCCESS && !MoveFileExW(staging.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        e = GetLastError();
+    if (e != ERROR_SUCCESS) DeleteFileW(staging.c_str());
     return e;
 }
 

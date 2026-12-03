@@ -1,5 +1,15 @@
 # 更新说明 / Changelog
 
+## 1.0.11 — 2026-12-03
+
+- 修复未登录时的用户令牌失败被累计为持久场景故障，改善场景和网页壁纸的启动等待、预览重试及异常退出恢复。
+- 检查更新改用原生 GitHub 查询，发现新版后自动下载，校验长度、SHA256、架构与版本，再通过系统 UAC 启动覆盖安装。
+- 加固升级文件事务恢复、卸载失败后的重试、设置快照并发保存和系统策略恢复。
+- 修复原始 Rainmeter 皮肤信任迁移、进程配额、挂起恢复、依赖诊断及日志导出脱敏问题。
+- 本机 x64 构建与回归通过，已验证保留数据覆盖安装；ARM64、跨账户/RDP、真实断电和长时运行仍未完成验收。
+
+Fix scene and web wallpaper startup/recovery, add verified native GitHub updates, and harden installation recovery, settings persistence and Rainmeter runtime handling. This release provides the tested x64 installer.
+
 ## 1.0.8 — 2026-11-30
 
 - 移除安装器欢迎／更新页的 MPL 2.0 许可证入口及旧链接。

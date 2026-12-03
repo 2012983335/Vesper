@@ -9,8 +9,8 @@ if(EXISTS "${VESPER_RAINMETER_RUNTIME}/Rainmeter.exe")
     file(GLOB_RECURSE rainmeter_files CONFIGURE_DEPENDS RELATIVE "${VESPER_RAINMETER_RUNTIME}"
         "${VESPER_RAINMETER_RUNTIME}/*")
     foreach(file IN LISTS rainmeter_files)
-        if(file STREQUAL "Plugins/UsageMonitor.dll")
-            continue() # Built below from the bundled source with the missing-language-table fix.
+        if(file STREQUAL "Plugins/UsageMonitor.dll" OR file STREQUAL "Rainmeter.dll")
+            continue() # Built below with the compatibility fixes and corresponding source.
         endif()
         configure_file("${VESPER_RAINMETER_RUNTIME}/${file}"
             "${PROJECT_BINARY_DIR}/bin/runtime/rainmeter/${file}" COPYONLY)
@@ -18,7 +18,7 @@ if(EXISTS "${VESPER_RAINMETER_RUNTIME}/Rainmeter.exe")
     set(rainmeter_x86 "${PROJECT_SOURCE_DIR}/vendor/rainmeter/runtime/x86")
     file(GLOB_RECURSE rainmeter_x86_files CONFIGURE_DEPENDS RELATIVE "${rainmeter_x86}" "${rainmeter_x86}/*")
     foreach(file IN LISTS rainmeter_x86_files)
-        if(NOT file STREQUAL "Plugins/UsageMonitor.dll")
+        if(NOT file STREQUAL "Plugins/UsageMonitor.dll" AND NOT file STREQUAL "Rainmeter.dll")
             configure_file("${rainmeter_x86}/${file}" "${PROJECT_BINARY_DIR}/bin/runtime/rainmeter-x86/${file}" COPYONLY)
         endif()
     endforeach()
@@ -60,6 +60,23 @@ if(EXISTS "${VESPER_RAINMETER_RUNTIME}/Rainmeter.exe")
     if(NOT EXISTS "${VESPER_X86_COMPILER}")
         message(FATAL_ERROR "Set VESPER_X86_COMPILER, VESPER_X86_INCLUDE and VESPER_X86_LIBRARIES to build the bundled x86 Rainmeter bridge.")
     endif()
+    set(core_output "${PROJECT_BINARY_DIR}/bin/runtime/rainmeter/Rainmeter.dll")
+    set(core_source_zip "${PROJECT_BINARY_DIR}/bin/runtime/rainmeter/Source/Core/source.zip")
+    set(core_x86 "${PROJECT_BINARY_DIR}/bin/runtime/rainmeter-x86/Rainmeter.dll")
+    set(core_dependencies "${PROJECT_SOURCE_DIR}/tools/build-rainmeter-core.py"
+        "${PROJECT_SOURCE_DIR}/vendor/rainmeter/core/Skin.cpp" "${PROJECT_SOURCE_DIR}/vendor/rainmeter/core/Skin.h"
+        "${PROJECT_SOURCE_DIR}/vendor/rainmeter/core/TrayIcon.cpp" "${PROJECT_SOURCE_DIR}/vendor/rainmeter/core/Net.cpp")
+    add_custom_command(OUTPUT "${core_output}" "${core_source_zip}"
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build-rainmeter-core.py" --arch x64
+            --compiler "${CMAKE_CXX_COMPILER}" --cmake "${CMAKE_COMMAND}" --output "${core_output}"
+        DEPENDS ${core_dependencies} VERBATIM)
+    add_custom_command(OUTPUT "${core_x86}"
+        COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/build-rainmeter-core.py" --arch x86
+            --compiler "${VESPER_X86_COMPILER}" --include "${VESPER_X86_INCLUDE}" --libraries "${VESPER_X86_LIBRARIES}"
+            --cmake "${CMAKE_COMMAND}" --output "${core_x86}"
+        DEPENDS ${core_dependencies} VERBATIM)
+    add_custom_target(vesper_rainmeter_core DEPENDS "${core_output}" "${core_source_zip}" "${core_x86}")
+    add_dependencies(vesper_rainmeter_capture vesper_rainmeter_core)
     set(capture_x86 "${PROJECT_BINARY_DIR}/bin/runtime/rainmeter-x86/Plugins/VesperCapture.dll")
     add_custom_command(OUTPUT "${capture_x86}"
         COMMAND pwsh -NoProfile -File "${PROJECT_SOURCE_DIR}/tools/build-rainmeter-capture-x86.ps1"
@@ -68,7 +85,7 @@ if(EXISTS "${VESPER_RAINMETER_RUNTIME}/Rainmeter.exe")
             "${PROJECT_SOURCE_DIR}/tools/rainmeter_capture.cpp" "${PROJECT_SOURCE_DIR}/config/src/rainmeterframes.h"
         VERBATIM)
     add_custom_target(vesper_rainmeter_capture_x86 DEPENDS "${capture_x86}")
-    add_dependencies(vesper_rainmeter_capture_x86 vesper_usagemonitor)
+    add_dependencies(vesper_rainmeter_capture_x86 vesper_usagemonitor vesper_rainmeter_core)
 endif()
 
 add_executable(rainmeter_preview ${PROJECT_SOURCE_DIR}/tools/rainmeter_preview.cpp

@@ -1,6 +1,9 @@
 add_executable(animelogon_tests rainmeter_tests.cpp ${PROJECT_SOURCE_DIR}/config/src/rainmeter.cpp playlist_tests.cpp ${PROJECT_SOURCE_DIR}/app/src/maintenance.cpp common_tests.cpp clock_tests.cpp skin_tests.cpp wake_tests.cpp data_tests.cpp
                                theme_tests.cpp resolve_tests.cpp motion_tests.cpp)
-target_sources(animelogon_tests PRIVATE image_tests.cpp package_tests.cpp look_tests.cpp)
+target_sources(animelogon_tests PRIVATE updates_tests.cpp ${PROJECT_SOURCE_DIR}/app/src/updates.cpp)
+target_sources(animelogon_tests PRIVATE uninstall_tests.cpp ${PROJECT_SOURCE_DIR}/installer/src/engine.cpp)
+target_link_libraries(animelogon_tests PRIVATE winhttp version)
+target_sources(animelogon_tests PRIVATE image_tests.cpp package_tests.cpp look_tests.cpp restore_tests.cpp settingssnapshot_tests.cpp)
 target_sources(animelogon_tests PRIVATE raster_tests.cpp)
 target_sources(animelogon_tests PRIVATE rainmeter_library_tests.cpp ${PROJECT_SOURCE_DIR}/app/src/rainmeterlibrary.cpp
     ${PROJECT_SOURCE_DIR}/config/src/rainmetersession.cpp)
@@ -41,6 +44,7 @@ target_sources(animelogon_tests PRIVATE stills_tests.cpp ${PROJECT_SOURCE_DIR}/o
 target_include_directories(animelogon_tests PRIVATE ${PROJECT_SOURCE_DIR}/overlay/src)
 # The installer taking back an uninstall's deletions at the next restart.
 target_sources(animelogon_tests PRIVATE restart_tests.cpp ${PROJECT_SOURCE_DIR}/installer/src/restart.cpp)
+target_sources(animelogon_tests PRIVATE transaction_tests.cpp ${PROJECT_SOURCE_DIR}/installer/src/transaction.cpp)
 target_include_directories(animelogon_tests PRIVATE ${PROJECT_SOURCE_DIR}/installer/src)
 # What install.exe carries against the list it was made from (installer/CMakeLists.txt), read out
 # of the install.exe this build made, and which architecture a machine gets.

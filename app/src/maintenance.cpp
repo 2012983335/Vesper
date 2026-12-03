@@ -1,5 +1,6 @@
 #include "maintenance.h"
 #include "animelogon/paths.h"
+#include "animelogon/log.h"
 #include "animelogon/secure.h"
 #include "animelogon/text.h"
 #include "animelogon/playlist.h"
@@ -50,8 +51,8 @@ std::wstring Diagnostics(const Settings &settings){
     std::vector<std::pair<std::wstring,std::wstring>> logs{{L"app",paths::UserDataDir()+L"\\app.log"},{L"app.previous",paths::UserDataDir()+L"\\app.log.1"},{L"launcher",paths::LogPath(L"launcher.log")},{L"overlay",paths::LogPath(L"overlay.log")},{L"install",paths::LogPath(L"install.log")}};
     wchar_t profile[32768]{};GetEnvironmentVariableW(L"USERPROFILE",profile,(DWORD)std::size(profile));
     for(const auto &[name,path]:logs){HANDLE file=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);if(file==INVALID_HANDLE_VALUE)continue;
-        LARGE_INTEGER bytes{};GetFileSizeEx(file,&bytes);const DWORD count=(DWORD)std::min(131072ll,bytes.QuadPart);LARGE_INTEGER at{};at.QuadPart=bytes.QuadPart-count;SetFilePointerEx(file,at,nullptr,FILE_BEGIN);std::string tail(count,'\0');DWORD read=0;ReadFile(file,tail.data(),count,&read,nullptr);CloseHandle(file);tail.resize(read);if(at.QuadPart>0){auto line=tail.find('\n');if(line!=tail.npos)tail.erase(0,line+1);}
-        auto text=FromUtf8(tail);if(profile[0])for(size_t pos=0;(pos=text.find(profile,pos))!=text.npos;){text.replace(pos,wcslen(profile),L"%USERPROFILE%");pos+=13;}w.Member(name,text);
+        LARGE_INTEGER bytes{};GetFileSizeEx(file,&bytes);const DWORD count=(DWORD)std::min(131072ll,bytes.QuadPart);LARGE_INTEGER at{};at.QuadPart=bytes.QuadPart-count;SetFilePointerEx(file,at,nullptr,FILE_BEGIN);std::string tail(count,'\0');DWORD read=0;ReadFile(file,tail.data(),count,&read,nullptr);CloseHandle(file);tail.resize(read);if(at.QuadPart>0){auto line=tail.find('\n');if(line==tail.npos)tail.clear();else tail.erase(0,line+1);}
+        auto text=FromUtf8(tail);if(profile[0])for(size_t pos=0;(pos=text.find(profile,pos))!=text.npos;){text.replace(pos,wcslen(profile),L"%USERPROFILE%");pos+=13;}w.Member(name,log::Redact(text));
     }
     w.EndObject().EndObject();return w.text();
 }

@@ -138,7 +138,7 @@ struct Settings {
     std::wstring activePlaylist;
     std::map<std::wstring, Playlist> playlists;
     bool silentStartup = false;
-    bool desktopAutoExit = false;  // `desktop_auto_exit`: tray and media agent do not stay on the desktop
+    bool desktopAutoExit = false;  // `desktop_auto_exit`: do not start the tray at Windows sign-in
     int trayRecent = kTrayRecent;  // `tray_recent`: how many recent themes the icon's menu offers
     // `recent`: the themes most recently put on the logon screen, newest first and comma-separated,
     // at most kRecentMax. Nothing on the logon screen reads it.
@@ -167,6 +167,8 @@ constexpr size_t kMaxSettingsBytes = 256 * 1024;
 // Reads settings.ini. Returns defaults if it is missing, and refuses a file that is not
 // administrators-only when `requireTrusted` is set.
 Settings LoadSettings(bool requireTrusted, std::wstring *why = nullptr);
+bool ReadSettingsSnapshot(std::vector<uint8_t> *bytes, bool requireTrusted = false);
+bool CommitSettingsSnapshot(const std::wstring &baseline, const std::wstring &desired, std::wstring *committed);
 
 // A typed value as settings.ini and theme.xml carry it: at most 128 characters, none of them
 // control characters. Whether it suits what it is for is checked where it is used.

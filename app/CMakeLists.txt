@@ -41,6 +41,7 @@ animelogon_add_executable(app WIN32 LOCALES
     OUTPUT_NAME vesper
     SOURCES
         src/maintenance.cpp
+        src/updates.cpp
         src/main.cpp
         src/agent.cpp
         src/arguments.cpp
@@ -75,7 +76,7 @@ animelogon_add_executable(app WIN32 LOCALES
         ${config_src}/fonts.cpp
     DESCRIPTION "Vesper"
     LIBS animelogon_render animelogon_scene_preview webview2::loader mfplat mfreadwrite mfuuid mmdevapi ole32 shell32 shlwapi comdlg32 secur32 advapi32
-         dwmapi delayimp windowsapp)
+         dwmapi delayimp windowsapp winhttp version)
 # steam/src for the app id the Steam helper is started with (appid.h), the only file of it used here.
 target_include_directories(app PRIVATE src ${config_src} ${PROJECT_SOURCE_DIR}/steam/src)
 add_dependencies(app app_web)

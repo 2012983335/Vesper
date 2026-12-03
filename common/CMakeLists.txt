@@ -24,6 +24,7 @@ add_library(animelogon_common STATIC
     src/scene.cpp
     src/secure.cpp
     src/settings.cpp
+    src/settingssnapshot.cpp
     src/sha256.cpp
     src/skin.cpp
     src/spectrum.cpp

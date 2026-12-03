@@ -54,6 +54,10 @@ using namespace animelogon;
 namespace app {
 
 namespace {
+bool TrustRainmeter(HWND owner) {
+    return MessageBoxW(owner,i18n::Tr("rainmeter.trust.detail").c_str(),i18n::Tr("rainmeter.choose").c_str(),
+                       MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2)==IDYES;
+}
 
 constexpr wchar_t kClass[] = L"VesperApp";
 constexpr wchar_t kOrigin[] = L"https://vesper.invalid/";
@@ -63,6 +67,7 @@ constexpr UINT kImportProgress = WM_APP + 10;
 constexpr UINT kWallpaperConfigDone = WM_APP + 40;
 constexpr UINT kRainmeterDone = WM_APP + 41;
 constexpr UINT kRainmeterSaved = WM_APP + 43;
+constexpr UINT kUpdateProgress = WM_APP + 44;
 constexpr UINT kImportDone = WM_APP + 11;
 constexpr UINT kPageMessage = WM_APP + 12;
 constexpr UINT kWorkshopFound = WM_APP + 13;
@@ -378,6 +383,8 @@ void Host::DisplaysChanged() {
 Host::Host() : library_(DiskStores()), pictures_(library_) { monitors_ = Displays(); }
 
 Host::~Host() {
+    updateCancel_=true;
+    if(updater_.joinable())updater_.join();
     rainmeterLive_.reset();
     if(wallpaperConfigProcess_)TerminateProcess(wallpaperConfigProcess_,1);
     if (worker_.joinable()) {
@@ -561,6 +568,9 @@ LRESULT Host::Handle(UINT msg, WPARAM wp, LPARAM lp) {
     case kExportDone:
         FinishExport();
         return 0;
+    case kUpdateProgress:
+        FinishUpdate();
+        return 0;
     case WM_COPYDATA:
         return OnAsked(*reinterpret_cast<const COPYDATASTRUCT *>(lp));
     case kReveal:
@@ -608,6 +618,7 @@ LRESULT Host::Handle(UINT msg, WPARAM wp, LPARAM lp) {
         if(wallpaperConfigProcess_)TerminateProcess(wallpaperConfigProcess_,1);
             if (exporting_) exportCancel_ = true;
         }
+        updateCancel_=true;
         frame_.Fullscreen(false);
         SavePlacement(hwnd_);
         DestroyWindow(hwnd_);
@@ -769,6 +780,93 @@ void Host::StartWebView() {
 
 void Host::Send(const json::Writer &message) {
     if (view_) view_->PostWebMessageAsJson(message.text().c_str());
+}
+
+void Host::UpdateProgress(const std::wstring &state,const std::wstring &version,int percent,const std::wstring &error) {
+    if(updateCancel_)return;
+    {
+        std::lock_guard<std::mutex> lock(updateMutex_);
+        updateState_=state;updateVersion_=version;updatePercent_=percent;updateError_=error;
+    }
+    PostMessageW(hwnd_,kUpdateProgress,0,0);
+}
+
+void Host::StartUpdate(bool install) {
+    if(updating_)return;
+    if(importing_||exporting_){UpdateProgress(L"error",L"",0,i18n::Tr("updates.busy"));return;}
+    if(updater_.joinable())updater_.join();
+    updatePackage_.reset();updateCancel_=false;updating_=true;
+    UpdateProgress(L"checking");
+    updater_=std::thread([this,install] {
+        try {
+            updates::Release release;
+            std::wstring error;
+            if(!updates::Check(FromUtf8(ANIMELOGON_VERSION),&release,updateCancel_,&error)) {
+                UpdateProgress(updateCancel_?L"cancelled":L"error",L"",0,error);return;
+            }
+            if(release.version.empty()){UpdateProgress(L"current");return;}
+            if(!install){UpdateProgress(L"available",release.version);return;}
+            if(!paths::Sandbox().empty()){UpdateProgress(L"error",release.version,0,i18n::Tr("updates.sandbox"));return;}
+            UpdateProgress(L"downloading",release.version);
+            updatePackage_=updates::Download(release,updateCancel_,[&](int percent) {
+                UpdateProgress(percent==100?L"verifying":L"downloading",release.version,percent);
+            },&error);
+            if(!updatePackage_){UpdateProgress(updateCancel_?L"cancelled":L"error",release.version,0,error);return;}
+            UpdateProgress(L"ready",release.version,100);
+        }catch(const std::exception &failure) {
+            ALOG(L"update: failed (%hs)",failure.what());
+            UpdateProgress(L"error");
+        }
+    });
+}
+
+void Host::FinishUpdate() {
+    std::wstring state,version,error;int percent=0;
+    {
+        std::lock_guard<std::mutex> lock(updateMutex_);
+        state=updateState_;version=updateVersion_;error=updateError_;percent=updatePercent_;
+        if(state==L"ready")updateState_=L"installing";
+    }
+    if(state==L"ready") {
+        if(updater_.joinable())updater_.join();
+        if(!updatePackage_||!Save()){UpdateProgress(L"error",version);return;}
+        std::wstring arguments=std::wstring(L"--quiet --setup-in-app --update --lang ")+i18n::Tag(i18n::Current());
+        const auto directory=machine::InstallDir();
+        if(!directory.empty()) {
+            if(!paths::IsPlainAbsolute(directory)){UpdateProgress(L"error",version);return;}
+            arguments+=L" --dir \""+directory+L"\"";
+        }
+        SHELLEXECUTEINFOW launch{sizeof(launch)};
+        launch.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_NOASYNC;
+        launch.hwnd=hwnd_;launch.lpVerb=L"runas";launch.lpFile=updatePackage_->path.c_str();
+        launch.lpParameters=arguments.c_str();launch.nShow=SW_HIDE;
+        if(!ShellExecuteExW(&launch)) {
+            const DWORD code=GetLastError();
+            updatePackage_.reset();
+            UpdateProgress(code==ERROR_CANCELLED?L"cancelled":L"error",version,0,
+                code==ERROR_CANCELLED?L"":L"Installer launch failed ("+std::to_wstring(code)+L")");
+            return;
+        }
+        state=L"installing";
+        const HANDLE process=launch.hProcess;
+        updater_=std::thread([this,process,version] {
+            while(!updateCancel_&&WaitForSingleObject(process,100)==WAIT_TIMEOUT){}
+            DWORD code=ERROR_CANCELLED;
+            if(!updateCancel_)GetExitCodeProcess(process,&code);
+            CloseHandle(process);
+            if(!updateCancel_)UpdateProgress(code==0?L"current":L"error",version,100,
+                code==0?L"":L"Installer failed ("+std::to_wstring(code)+L")");
+        });
+    }
+    if(state==L"current"||state==L"available"||state==L"error"||state==L"cancelled") {
+        if(updater_.joinable())updater_.join();
+        updatePackage_.reset();
+        updating_=false;
+    }
+    json::Writer result;
+    result.BeginObject().Member(L"type",L"update").Member(L"state",state).Member(L"version",version)
+        .Member(L"percent",percent).Member(L"error",error).EndObject();
+    Send(result);
 }
 
 void Host::SendState() {
@@ -1062,8 +1160,17 @@ bool Host::SceneFrame(const std::wstring &id, UINT width, UINT height, double ti
     if (entry.signature != signature) {
         if (!library_.stores().Store().LoadWallpaper(signature,&entry.wallpaper,nullptr) || entry.wallpaper.kind != WallpaperKind::Scene) return false;
         entry.preview=std::make_unique<scene::Preview>(); entry.signature=signature;
+        entry.retries=0;
         entry.failed=!entry.preview->Open(entry.wallpaper,width,height,library_.settings().OverridesFor(id).wallpaperValues,&why);
+        if(entry.failed)entry.retryAt=GetTickCount64()+2000;
         if (entry.failed) ALOG(L"preview: scene %s could not start (%s)",signature.c_str(),why.c_str());
+    }
+    if(entry.failed&&entry.retries<2&&GetTickCount64()>=entry.retryAt) {
+        ++entry.retries;
+        entry.failed=!entry.preview->Open(entry.wallpaper,width,height,library_.settings().OverridesFor(id).wallpaperValues,&why);
+        entry.retryAt=GetTickCount64()+2000;
+        ALOG(L"preview: scene %s retry %u %s (%s)",signature.c_str(),entry.retries,
+             entry.failed?L"failed":L"started",why.c_str());
     }
     const auto &wallpaper=entry.wallpaper;
     if (entry.failed || wallpaper.sceneFps == 0) {
@@ -1080,7 +1187,10 @@ bool Host::SceneFrame(const std::wstring &id, UINT width, UINT height, double ti
     FILETIME utc{}; GetSystemTimeAsFileTime(&utc); context.now=((uint64_t)utc.dwHighDateTime<<32)|utc.dwLowDateTime;
     double progress=0; data::FractionOf(L"media.progress",context,&progress); input.progress=(float)progress;
     if (!entry.preview->Frame(input,motion,bytes,&why)) {
-        if (entry.preview->Failed(&why)) { entry.failed=true; ALOG(L"preview: scene %s stopped (%s)",wallpaper.id.c_str(),why.c_str()); }
+        if (entry.preview->Failed(&why)) {
+            entry.failed=true;entry.retryAt=GetTickCount64()+2000;
+            ALOG(L"preview: scene %s stopped (%s)",wallpaper.id.c_str(),why.c_str());
+        }
         return false;
     }
     if (!bounds) return true;
@@ -1169,13 +1279,15 @@ void Host::OnResource(ICoreWebView2WebResourceRequestedEventArgs *args) {
     Picture p;
     const bool catalogStatus=path.rfind(L"rainmeter-catalog/",0)==0 && path.size()==39 && path.substr(34)==L".json";
     const bool catalogFrame=catalogStatus || (path.rfind(L"rainmeter-catalog/",0)==0 && path.size()==38 && path.substr(34)==L".png");
-    if (catalogFrame || (path.rfind(L"rainmeter-frame/",0)==0 && path.size()==36 && path.substr(32)==L".png")) {
+    const bool layerStatus=path.rfind(L"rainmeter-frame/",0)==0 && path.size()==37 && path.substr(32)==L".json";
+    if (catalogFrame || layerStatus || (path.rfind(L"rainmeter-frame/",0)==0 && path.size()==36 && path.substr(32)==L".png")) {
         const auto id=path.substr(catalogFrame?18:16,16);
         auto *renderer=catalogFrame?rainmeterCatalogLive_.get():rainmeterLive_.get();
         rainmeter::Frame frame;
         std::wstring error,diagnostic;
-        const bool ready=renderer && renderer->Read(id,catalogStatus?nullptr:&frame,&error,&diagnostic);
-        if (catalogStatus) {
+        const bool statusOnly=catalogStatus || layerStatus;
+        const bool ready=renderer && renderer->Read(id,statusOnly?nullptr:&frame,&error,&diagnostic);
+        if (statusOnly) {
             json::Writer status;status.BeginObject().Member(L"state",ready?L"ready":error.empty()?L"loading":L"error")
                 .Member(L"message",error).Member(L"diagnostic",diagnostic).EndObject();
             const auto text=ToUtf8(status.text());body.assign(text.begin(),text.end());type=L"application/json";
@@ -1435,6 +1547,7 @@ void Host::OnMessage(const json::Value &m) {
         return;
     }
     const std::wstring op = m[L"op"].Str();
+    if(op==L"checkUpdates"){StartUpdate(m[L"install"].Bool());return;}
     if(op==L"importRainmeter"){ImportRainmeter();return;}
     if(op==L"cancelRainmeter"){if(rainmeterReading_||rainmeterSaving_)cancel_=true;else if(!importing_)ClearRainmeter();return;}
     if (op==L"rainmeterCatalog") {
@@ -1490,6 +1603,10 @@ void Host::OnMessage(const json::Value &m) {
                 entry.canvasWidth=0;entry.canvasHeight=0;
             }
             entry.visible=m[L"visible"].Bool(entry.visible);
+            if (entry.visible && !entry.trusted) {
+                if (!TrustRainmeter(hwnd_)) { SendState();return; }
+                entry.trusted=true;
+            }
             if (!PlaceRainmeterEntry(entry)) Problem(i18n::Tr("maintenance.failed"));
             SendState();break;
         }
@@ -1499,7 +1616,9 @@ void Host::OnMessage(const json::Value &m) {
         if (RefuseWhileBusy()) return;
         for (const auto &entry : RainmeterEntries(library_.open())) {
             if (entry.id != m[L"id"].Str()) continue;
-            if (op == L"previewSavedRainmeter") StartRainmeterPreview(entry.file,entry.root);
+            if (op == L"previewSavedRainmeter") {
+                if (entry.trusted || TrustRainmeter(hwnd_)) StartRainmeterPreview(entry.file,entry.root);
+            }
             else {
                 if (rainmeterPreviewJob_) { CloseHandle(rainmeterPreviewJob_);rainmeterPreviewJob_=nullptr; }
                 if (!RemoveRainmeterEntry(entry.id)) Problem(i18n::Tr("maintenance.failed"));
@@ -1659,7 +1778,7 @@ void Host::OnMessage(const json::Value &m) {
     } else if (op == L"global") {
         const std::wstring key = m[L"key"].Str();
         if (library_.SetGlobal(key, m[L"value"].Str()) && Save() && (key == L"tray" || key == L"desktopAutoExit" || key == L"silentStartup")) {
-            if (library_.settings().tray && !library_.settings().desktopAutoExit) StartTray();
+            if (library_.settings().tray) StartTray();
             else CloseTray();
         }
         if (!library_.open().empty()) RenderPreview();
@@ -1761,6 +1880,7 @@ void Host::OnMessage(const json::Value &m) {
 // --- what needs the elevated helper ----------------------------------------------------------
 
 bool Host::RefuseWhileBusy() {
+    if(updating_){Toast(i18n::Tr("updates.busy"));return true;}
     if (!importing_ && !exporting_) return false;
     Toast(i18n::Tr(importing_ ? "msg.import_busy" : "msg.export_busy"));
     return true;
@@ -2196,6 +2316,7 @@ void Host::ImportRainmeter() {
     if(RefuseWhileBusy())return;
     const auto path=PickFile(hwnd_,L"Rainmeter (*.ini;*.rmskin;*.zip)\0*.ini;*.rmskin;*.zip\0\0",nullptr,false,L"");
     if(path.empty())return;
+    if (!TrustRainmeter(hwnd_)) return;
     ClearRainmeter();rainmeterDir_=staging::NewImportDir();
     if(rainmeterDir_.empty()){Problem(i18n::Tr("maintenance.failed"));return;}
     importing_=true;cancel_=false;Busy(i18n::Tr("rainmeter.reading"),-1);
@@ -2227,7 +2348,7 @@ void Host::FinishRainmeter() {
     w.EndArray().Key(L"originals").BeginArray();
     for (size_t i = 0; i < rainmeterOriginals_.size(); ++i) {
         const auto &skin = rainmeterOriginals_[i];
-        w.BeginObject().Member(L"index", (int)i).Member(L"name", skin.name).Member(L"source", skin.source)
+        w.BeginObject().Member(L"index", (int)i).Member(L"name", skin.name).Member(L"source", skin.source).Member(L"information",skin.information)
             .Member(L"kind",skin.kind).Member(L"auxiliary",skin.auxiliary).Member(L"layoutActive",skin.layoutActive).Member(L"token",rainmeterCatalogIds_[i]).EndObject();
     }
     w.EndArray().Key(L"layoutWarnings").BeginArray();

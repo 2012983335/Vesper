@@ -10,6 +10,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <functional>
 #include <set>
@@ -33,6 +34,7 @@
 #include "steam_workshop.h"
 #include "workshop.h"
 #include "agent.h"
+#include "updates.h"
 #include "animelogon/scenepreview.h"
 
 namespace app {
@@ -100,6 +102,9 @@ private:
     // True when refused. The page also disables its import and export commands while the busy bar
     // is up.
     bool RefuseWhileBusy();
+    void StartUpdate(bool install);
+    void UpdateProgress(const std::wstring &state,const std::wstring &version=L"",int percent=0,const std::wstring &error=L"");
+    void FinishUpdate();
     // Asked when the window is closed during an import or an export, which closing cancels: true
     // to close.
     bool CloseCancels(bool exporting);
@@ -265,6 +270,8 @@ private:
         std::wstring signature;
         animelogon::WallpaperInfo wallpaper;
         ULONGLONG used = 0;
+        ULONGLONG retryAt = 0;
+        unsigned retries = 0;
         bool failed = false;
     };
     std::map<std::wstring,SceneEntry> scenePreviews_;
@@ -273,6 +280,12 @@ private:
     // An import: staged on `worker_`, installed by the elevated helper afterwards. The worker
     // writes only the atomics and, before it says it is done, importResults_.
     std::thread worker_;
+    std::thread updater_;
+    std::atomic<bool> updateCancel_{false},updating_{false};
+    std::mutex updateMutex_;
+    std::wstring updateState_,updateVersion_,updateError_;
+    int updatePercent_=0;
+    std::unique_ptr<updates::Package> updatePackage_;
     std::atomic<bool> cancel_{false};
     std::atomic<bool> importing_{false};
     std::atomic<int> importPermille_{0};
