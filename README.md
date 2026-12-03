@@ -125,6 +125,5 @@ Use a full local path with backslashes for `--sandbox`. Sandbox themes/settings 
 - Maintainer: [2012983335](https://github.com/2012983335).
 - Bugs and compatibility reports: [GitHub Issues](https://github.com/2012983335/Vesper/issues). Include the Vesper version, Windows version, wallpaper type and reproduction steps; relevant logs are available through Settings.
 - Updates and contact: [Bilibili profile](https://space.bilibili.com/43259549).
-- Source provenance and retained copyright: [Source notices](docs/SOURCE_NOTICES.md).
 
 See [Open-source projects and technology](docs/OPEN_SOURCE.md) for the actual dependency inventory, platform APIs and bundled notices. Vesper's source retains [MPL-2.0](LICENSE); dependencies retain their own licenses. Wallpaper Engine is a separate commercial application and is not bundled. Imported wallpaper resources retain their authors' rights.
