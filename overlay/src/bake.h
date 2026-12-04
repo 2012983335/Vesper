@@ -19,7 +19,9 @@ namespace bake {
 
 // Bakes and writes the background if the settings now call for a different one. Returns
 // true if it wrote. With `preview`, writes the image there instead, unconditionally.
-bool Refresh(const std::wstring &preview = {});
+// A service refresh checks the current session again before writing, so a lock or account
+// switch during decoding leaves the existing background alone.
+bool Refresh(const std::wstring &preview = {}, bool requireUnlocked = false);
 
 // The first frame of `video` as the display `rect` shows it, fitted to `canvas` by `fit`, at
 // the display's size: what the background would be if that display were the primary. B G R,

@@ -71,8 +71,6 @@ constexpr double kRestingSeconds = 0.25;
 // watchdog's too (overlayexit.h).
 constexpr int kExitDismissed = (int)overlayexit::kDismissed;
 constexpr wchar_t kDismissedFlag[] = L"--dismissed";
-// How often a parked overlay looks at whether the sign-in background needs baking again.
-constexpr ULONGLONG kBakeCheckMs = 5000;
 // How often a parked overlay looks at whether settings.ini or the displays changed (parkedplan.h).
 constexpr ULONGLONG kPlanCheckMs = 2000;
 // How often a parked overlay away from the logon desktop reads its session's state.
@@ -92,6 +90,7 @@ struct Options {
     bool dismissed = false;  // the previous overlay was waved away: wait for the screen to be used
     bool still = false;      // with --windowed: input does not wake it, for screenshots
     bool hadUser = false;    // the launcher has seen somebody signed in to this session
+    bool refreshBackground = false;  // one-shot CPU-only cache update, without renderer startup
     int seconds = 0;         // exit after this many seconds, for testing; 0 is forever
     std::wstring bakePreview;  // write the sign-in background this would bake there, and exit
     std::wstring stillsPreview;  // write the other displays' stills into this directory, and exit
@@ -287,6 +286,7 @@ Options ParseOptions(int argc, wchar_t **argv) {
         else if (a == kDismissedFlag) o.dismissed = true;
         else if (a == L"--still") o.still = true;
         else if (a == L"--had-user") o.hadUser = true;
+        else if (a == L"--refresh-background") o.refreshBackground = true;
         else if (a == L"--bake-preview" && i + 1 < argc) o.bakePreview = argv[++i];
         else if (a == L"--stills-preview" && i + 1 < argc) o.stillsPreview = argv[++i];
         else if (a == L"--seconds" && i + 1 < argc) o.seconds = _wtoi(argv[++i]);
@@ -329,7 +329,6 @@ bool LoadStill(Presenter &presenter) {
 // unlocked, or the secure desktop is gone), so the video never fights somebody signing in. It is
 // cleared there, and the next genuine lock brings the video back. Returns false to exit.
 bool WaitForLogonScreen(Presenter &presenter, Scenes &scenes, bool *dismissed) {
-    ULONGLONG bakedAt = 0;
     ULONGLONG planCheck = 0;
     parkedplan::Watch replan;
     screen::CancelWatch cancel;
@@ -384,14 +383,6 @@ bool WaitForLogonScreen(Presenter &presenter, Scenes &scenes, bool *dismissed) {
             g_overlay.endingSession = false;
             events::Signal(events::kGoingDown, false);
             goingDown = false;
-        }
-
-        // The background is only ever rewritten while somebody is using the session.
-        if (!secure && s.console && s.signedIn && !s.locked && !g_overlay.lockNotified &&
-            GetTickCount64() - bakedAt > kBakeCheckMs) {
-            bake::Refresh();
-            LoadStill(presenter);
-            bakedAt = GetTickCount64();
         }
 
         // A dismissed appearance stays dismissed until the screen is used again.
@@ -1437,13 +1428,15 @@ int wmain(int argc, wchar_t **argv) {
     EndOnCrash();
     const Options opt = ParseOptions(argc, argv);
     g_still = opt.windowed && opt.still;
-    if (!opt.bakePreview.empty()) {
+    if (opt.refreshBackground || !opt.bakePreview.empty()) {
+        if (opt.refreshBackground) animelogon::log::Open(animelogon::paths::LogPath(L"overlay.log"));
         DeclareDpi();
-        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         MFStartup(MF_VERSION, MFSTARTUP_LITE);
-        const bool ok = bake::Refresh(opt.bakePreview);
+        const bool ok = bake::Refresh(opt.bakePreview, opt.refreshBackground);
         MFShutdown();
-        return ok ? 0 : 1;
+        if (SUCCEEDED(co)) CoUninitialize();
+        return opt.refreshBackground || ok ? 0 : 1;
     }
     if (!opt.stillsPreview.empty()) {
         DeclareDpi();

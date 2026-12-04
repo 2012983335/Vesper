@@ -25,6 +25,7 @@
 #include "overlayexit.h"
 #include "sessionrecord.h"
 #include "winlogonwatch.h"
+#include "parkedplan.h"
 
 namespace {
 
@@ -115,7 +116,7 @@ bool SignedIn(DWORD session) {
 
 // Spawns overlay.exe onto WinSta0\Winlogon in `session`, by borrowing winlogon's token.
 // `hadUser`: somebody has been signed in to the session (sessionrecord.h).
-HANDLE SpawnOverlay(DWORD session, bool dismissed, bool hadUser) {
+HANDLE SpawnOverlay(DWORD session, bool dismissed, bool hadUser, bool background = false) {
     const DWORD winlogon = FindWinlogon(session);
     if (!winlogon) return nullptr;
     HANDLE proc = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, winlogon);
@@ -128,14 +129,17 @@ HANDLE SpawnOverlay(DWORD session, bool dismissed, bool hadUser) {
         si.cb = sizeof(si);
         si.lpDesktop = const_cast<wchar_t *>(L"WinSta0\\Winlogon");
         std::wstring cmd = L"\"" + OverlayPath() + L"\"";
-        if (dismissed) cmd += L" --dismissed";
-        if (hadUser) cmd += L" --had-user";
+        if (background) cmd += L" --refresh-background";
+        else {
+            if (dismissed) cmd += L" --dismissed";
+            if (hadUser) cmd += L" --had-user";
+        }
         LPVOID env = nullptr;
         CreateEnvironmentBlock(&env, primary, FALSE);
         PROCESS_INFORMATION pi{};
         if (CreateProcessAsUserW(primary, nullptr, cmd.data(), nullptr, nullptr, FALSE,
                                  CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, env, nullptr, &si, &pi)) {
-            ALOG(L"launcher: overlay pid %lu on WinSta0\\Winlogon in session %lu", pi.dwProcessId, session);
+            ALOG(L"launcher: %s pid %lu on WinSta0\\Winlogon in session %lu", background ? L"background refresh" : L"overlay", pi.dwProcessId, session);
             CloseHandle(pi.hThread);
             child = pi.hProcess;
         } else {
@@ -157,6 +161,9 @@ void Supervise() {
         return;
     }
     HANDLE child = nullptr;
+    HANDLE background = nullptr;
+    ULONGLONG backgroundCheckedAt = 0, backgroundStartedAt = 0;
+    parkedplan::Watch backgroundWatch;
     DWORD childSession = 0xFFFFFFFF;
     ULONGLONG nextTry = 0;
     DWORD backoff = 0;
@@ -298,6 +305,26 @@ void Supervise() {
         const auto desktopState=screen::ReadSession(session);
         const bool desktop=desktopState.signedIn && desktopState.state==WTSActive && !desktopState.locked;
         if(desktop){dismissed=false;nextTry=0;backoff=0;}
+        if (background && (WaitForSingleObject(background, 0) == WAIT_OBJECT_0 || now - backgroundStartedAt > 30000)) {
+            if (WaitForSingleObject(background, 0) != WAIT_OBJECT_0) {
+                ALOG(L"launcher: background refresh timed out");
+                TerminateProcess(background, ERROR_TIMEOUT);
+                WaitForSingleObject(background, 2000);
+            }
+            CloseHandle(background);
+            background = nullptr;
+        }
+        // A one-shot CPU-only task replaces the refresh once done by the parked renderer.
+        // Settings snapshots trigger it promptly; the minute retry also catches theme files,
+        // monitor changes and failed attempts without keeping a graphics device alive.
+        if (desktop && !paused && !goingDown && !background && now - backgroundCheckedAt >= 5000) {
+            backgroundCheckedAt = now;
+            if (backgroundWatch.Due(parkedplan::SettingsStampOf(animelogon::paths::SettingsPath()), {}, now)) {
+                backgroundWatch.Planned(true);
+                background = SpawnOverlay(session, false, record.HadUser(), true);
+                backgroundStartedAt = now;
+            }
+        }
         if (!desktop && !child && !paused && session != 0xFFFFFFFF && now >= nextTry && !record.EmptiedInPlace()) {
             child = SpawnOverlay(session, dismissed, record.HadUser());
             childSession = child ? session : 0xFFFFFFFF;
@@ -314,6 +341,10 @@ void Supervise() {
     live.Stop();
     winlogon.Stop();
     if (sessionWinlogon) CloseHandle(sessionWinlogon);
+    if (background) {
+        if (WaitForSingleObject(background, 2000) != WAIT_OBJECT_0) TerminateProcess(background, 0);
+        CloseHandle(background);
+    }
 
     if (child) {
         // Ask the overlay to leave, then wait briefly before ending it.

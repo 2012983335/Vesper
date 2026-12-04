@@ -18,7 +18,9 @@ Updates install over the existing version and preserve its settings and theme li
 
 ## Features
 
-Current version: **1.0.8**. See [release notes](CHANGELOG.md).
+Current version: **1.0.12**. See [release notes](CHANGELOG.md).
+
+Version numbers use exactly three numeric segments, such as `1.0.12` and `1.0.13`. Source, program resources, app display and installer names use the same version; feature descriptions belong in the changelog, without version suffixes.
 
 - Images and videos as lock-screen wallpapers; a built-in star-trail image theme.
 - Live web/Live2D rendering and Wallpaper Engine scene import.

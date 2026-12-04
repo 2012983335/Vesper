@@ -25,6 +25,7 @@
 #include "nv12.h"
 #include "picture.h"
 #include "plan.h"
+#include "screen.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -212,7 +213,14 @@ bool FirstFrameOn(const std::wstring &video, const RECT &canvas, const RECT &rec
     return true;
 }
 
-bool Refresh(const std::wstring &preview) {
+bool Refresh(const std::wstring &preview, bool requireUnlocked) {
+    const auto unlocked = [] {
+        DWORD session = 0;
+        if (!ProcessIdToSessionId(GetCurrentProcessId(), &session)) return false;
+        const auto state = screen::ReadSession(session);
+        return state.console && state.signedIn && state.state == WTSActive && !state.locked && !screen::InputDesktopIsSecure();
+    };
+    if (requireUnlocked && !unlocked()) return false;
     std::wstring why;
     const animelogon::Settings settings = animelogon::LoadSettings(false, &why);
     const std::vector<animelogon::MonitorInfo> monitors = animelogon::EnumerateMonitors();
@@ -314,6 +322,7 @@ bool Refresh(const std::wstring &preview) {
         if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
         return ok;
     }
+    if (requireUnlocked && !unlocked()) return false;
     if (!Write(animelogon::paths::BackgroundPath(), png)) {
         ALOG(L"bake: the background could not be written");
         return false;

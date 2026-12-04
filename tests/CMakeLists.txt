@@ -42,6 +42,7 @@ target_sources(animelogon_tests PRIVATE soundyield_tests.cpp)
 # Which of the other displays get a still after a wake, what each is cut from, and the blur.
 target_sources(animelogon_tests PRIVATE stills_tests.cpp ${PROJECT_SOURCE_DIR}/overlay/src/stills.cpp)
 target_include_directories(animelogon_tests PRIVATE ${PROJECT_SOURCE_DIR}/overlay/src)
+target_sources(animelogon_tests PRIVATE background_tests.cpp ${PROJECT_SOURCE_DIR}/overlay/src/bake.cpp)
 # The installer taking back an uninstall's deletions at the next restart.
 target_sources(animelogon_tests PRIVATE restart_tests.cpp ${PROJECT_SOURCE_DIR}/installer/src/restart.cpp)
 target_sources(animelogon_tests PRIVATE transaction_tests.cpp ${PROJECT_SOURCE_DIR}/installer/src/transaction.cpp)
